@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: 帳 - tobari Backend API
+  version: 1.0.0
+  description: >
+    『帳 - tobari』Rust (Axum) バックエンド API 仕様。
+    すべてのメッセージ本文・スクリーンショットはメモリ上で処理され、永続ストレージへ一切保存されない（零残存設計）。
+servers:
+  - url: https://api.tobari.app/v1
+    description: Production (Google Cloud Run - asia-northeast1)
+  - url: http://localhost:8080/v1
+    description: Local Development
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    GuestDeviceId:
+      type: apiKey
+      in: header
+      name: X-Tobari-Device-Id
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: QUOTA_EXCEEDED
+        message:
+          type: string
+          example: 本日の無料濾過回数（3回）に達しました。
+    QuotaResponse:
+      type: object
+      required: [tier, daily_limit, used_today, remaining_today, fair_use_active]
+      properties:
+        tier:
+          type: string
+          enum: [guest, free, plus]
+        daily_limit:
+          type: integer
+          nullable: true
+          description: 有料プランでは null（実質無制限）
+        used_today:
+          type: integer
+        remaining_today:
+          type: integer
+          nullable: true
+        fair_use_active:
+          type: boolean
+          description: フェアユース超過により自動的に軽量モデルへ切替中かどうか
+    RefineRequest:
+      type: object
+      required: [summary, current_reply, adjustment]
+      properties:
+        summary:
+          type: string
+          maxLength: 200
+        current_reply:
+          type: string
+          maxLength: 350
+        relationship:
+          type: string
+          enum: [boss, colleague, client, friend, family, acquaintance, unknown]
+          default: unknown
+        adjustment:
+          type: string
+          enum: [shorter, softer_decline, more_polite, no_emoji, buy_more_time]
+    TobariStatusPayload:
+      type: object
+      required: [curtain_state, battery_level, preset_message_code]
+      properties:
+        curtain_state:
+          type: string
+          enum: [open, lowered]
+        battery_level:
+          type: integer
+          minimum: 1
+          maximum: 5
+        preset_message_code:
+          type: string
+          enum: [resting, quiet_night, focusing, recharging, available]
+        expected_return_at:
+          type: string
+          format: date-time
+          nullable: true
+        is_sharing_enabled:
+          type: boolean
+    PublicStatusResponse:
+      type: object
+      required: [display_name, curtain_state, battery_level, preset_message_code, updated_at]
+      properties:
+        display_name:
+          type: string
+        curtain_state:
+          type: string
+          enum: [open, lowered]
+        battery_level:
+          type: integer
+        preset_message_code:
+          type: string
+        expected_return_at:
+          type: string
+          format: date-time
+          nullable: true
+        updated_at:
+          type: string
+          format: date-time
+
+paths:
+  /healthz:
+    get:
+      summary: ヘルスチェック
+      responses:
+        '200':
+          description: OK
+
+  /tobari/filter:
+    post:
+      summary: AI 濾過 ＆ 返信案生成（2段階 SSE ストリーミング）
+      description: >
+        スクリーンショット画像またはテキストを受け取り、SSE 形式で
+        meta -> filter_result -> reply_result -> done イベントを配信する。
+        画像はメモリ上でリサイズ後、応答完了時に即破棄される。
+      security:
+        - BearerAuth: []
+        - GuestDeviceId: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image:
+                  type: string
+                  format: binary
+                  description: スクリーンショット画像（最大 10MB、PNG/JPEG/WebP）
+                text:
+                  type: string
+                  maxLength: 4000
+                  description: 直接貼り付けたメッセージ本文（image と排他または併用）
+                relationship:
+                  type: string
+                  enum: [auto, boss, colleague, client, friend, family, acquaintance]
+                  default: auto
+                stance:
+                  type: string
+                  enum: [normal, decline, hold]
+                  default: normal
+      responses:
+        '200':
+          description: SSE ストリーム（event: meta / filter_result / reply_result / done）
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '429':
+          description: 利用回数上限またはレートリミット超過
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /tobari/refine:
+    post:
+      summary: 有料プラン限定・返信案トーン微調整（テキストのみ再生成）
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefineRequest'
+      responses:
+        '200':
+          description: 微調整後の返信案
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  text:
+                    type: string
+                  note:
+                    type: string
+                  model_tier:
+                    type: string
+                    enum: [hydrogen, flash_lite]
+        '403':
+          description: 有料プラン限定機能
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /tobari/quota:
+    get:
+      summary: 本日の残り利用回数とプラン状態を取得
+      security:
+        - BearerAuth: []
+        - GuestDeviceId: []
+      responses:
+        '200':
+          description: 利用上限情報
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotaResponse'
+
+  /status/me:
+    get:
+      summary: 自身の帳状態・共有リンク情報を取得
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 自身のステータス
+    put:
+      summary: 帳を下ろす／上げる・バッテリー水準・共有設定を更新
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TobariStatusPayload'
+      responses:
+        '200':
+          description: 更新完了
+
+  /status/me/rotate-link:
+    post:
+      summary: 共有リンク（share_slug）を再発行して旧リンクを失効させる
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 新しい share_slug を返却
+
+  /status/public/{share_slug}:
+    get:
+      summary: 親しい相手の静養状態を閲覧（PWA共有ページ＆ウィジェット用）
+      parameters:
+        - name: share_slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 公開ステータス
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicStatusResponse'
+        '404':
+          description: 共有無効または存在しないリンク
+
+  /auth/me:
+    delete:
+      summary: アカウントと全データの即時物理削除
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: 削除完了

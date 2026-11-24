@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TobariReplyStage2Response",
+  "description": "第2段階（gemini-4-hydrogen / フォールバック時 3.5-flash-lite）返信案3パターン生成スキーマ",
+  "type": "object",
+  "required": [
+    "replies"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "replies": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "polite / soft / hold の3パターンの返信案",
+      "items": {
+        "type": "object",
+        "required": [
+          "style",
+          "label",
+          "text",
+          "note"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "style": {
+            "type": "string",
+            "enum": [
+              "polite",
+              "soft",
+              "hold"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "丁寧",
+              "やわらかめ",
+              "まずは保留"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "そのままコピー＆送信できる完成された日本語返信文"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "この表現を選んだ意図・相手への配慮ポイント（15〜30文字目安）"
+          }
+        }
+      }
+    }
+  }
+}

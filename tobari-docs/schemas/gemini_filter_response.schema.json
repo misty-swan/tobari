@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TobariFilterStage1Response",
+  "description": "第1段階（gemini-3.5-flash-lite）濾過・トゲ抜き要約レスポンススキーマ",
+  "type": "object",
+  "required": [
+    "urgency",
+    "urgency_label",
+    "summary",
+    "detected_relationship",
+    "comfort_note"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "urgency": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "description": "客観的な緊急度レベル"
+    },
+    "urgency_label": {
+      "type": "string",
+      "enum": [
+        "今すぐ確認",
+        "今日中でOK",
+        "急ぎではない"
+      ],
+      "description": "UI表示用の日本語緊急度ラベル"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160,
+      "description": "感情的なトゲを取り除き、事実と依頼内容だけをまとめた1〜2文の静かな要約"
+    },
+    "detected_relationship": {
+      "type": "string",
+      "enum": [
+        "boss",
+        "colleague",
+        "client",
+        "friend",
+        "family",
+        "acquaintance",
+        "unknown"
+      ],
+      "description": "文面から推測された相手との関係性"
+    },
+    "comfort_note": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "description": "ユーザーを急かさず安心させる静かな一言ねぎらい"
+    }
+  }
+}

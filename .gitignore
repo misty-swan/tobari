@@ -1,0 +1,27 @@
+# OS / Windows / WSL
+.DS_Store
+Thumbs.db
+*:Zone.Identifier
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+
+# Rust / Backend
+target/
+**/*.rs.bk
+
+# Logs
+*.log
