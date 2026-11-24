@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
-* **最終更新日**: 2026-11-24
-* **現在フェーズ**: Phase 1 — **Week 2 (M2) 完了** ／ 次：**Week 3 (M3)**
+* **最終更新日**: 2026-11-25
+* **現在フェーズ**: Phase 1 — **Week 3 (M3) 実装完了**（iOS Safari / Android Chrome 実機タッチ確認は Open Items 参照） ／ 次：**Week 4 (M4)**
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -13,8 +13,8 @@
 |---|---|---|---|---|
 | **Phase 1**<br>PWA 完成＆公開 | **M1**: 基盤・DB・CI/CD | Week 1 | **完了** | モノレポ、OpenAPI 型生成、Turso 初期スキーマ、Cloud Run/Pages 骨格、CI、法務ページ下書き |
 | | **M2**: コア AI ＆ クォータ | Week 2 | **完了** | Gemini ハイブリッド通信、2段階 SSE、フォールバック、日次／バースト制御 |
-| | **M3**: UX コア ＆ 濾過画面 | Week 3 | **次に着手** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル |
-| | **M4**: 認証・共有・お暇タイマー | Week 4 | 未着手 | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
+| | **M3**: UX コア ＆ 濾過画面 | Week 3 | **完了** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル（実機確認は残課題） |
+| | **M4**: 認証・共有・お暇タイマー | Week 4 | **次に着手** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
 | | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | 未着手 | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
 | | **M6**: 監査・最適化・**PWA 公開** | Week 6 | 未着手 | 零残存セキュリティ監査、Lighthouse 95+ 達成、本番デプロイ＆一般公開 |
 | **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
@@ -48,7 +48,17 @@
 
 ---
 
-## 4. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
+## 4. Week 3（M3）完了項目チェックリスト
+
+* [x] 「『帳』とは…」導入 3 幕演出（縦書き／字間明朝、第 3 幕 60fps スワイプ体験、`prefers-reduced-motion: reduce` 簡略化、「結びと設定」画面からの「帳の物語をもう一度見る」再再生対応）
+* [x] 最小 3 タブ構成（`濾過` / `帳` / `結び`）＋全画面上端ハンドルからの「帳を下ろす／上げる」60fps Pointer Events（`requestAnimationFrame` + `translate3d`）スワイプ幕制御（ローカル完結・オフライン／ゲスト対応）
+* [x] 「濾過」タブ：画像選択（PNG/JPEG/WebP 最大 10MB）・ドラッグ＆ドロップ・クリップボード 1 タップ貼り付け／`paste` イベント・テキスト入力、初回実行直前の外部 AI 一時送信・零残存同意モーダル、`fetch` + `ReadableStream` SSE パーサ（`X-Tobari-Device-Id` 付与）、関係性 6 チップ＋自動判定、スタンス選択
+* [x] 第 1 段階（緊急度バッジ・トゲ抜き要約・一言ねぎらい）即座表示 ＋ 第 2 段階（`丁寧` / `やわらかめ` / `まずは保留` 3 カード）フェードイン、調整 5 チップ（ゲスト時『帳・極』案内ボトムシート／認証後 `/v1/tobari/refine` 接続）、ワンタップコピー＋`URL.revokeObjectURL` 即時破棄＋静かな完了トースト
+* [x] 明暗両モード（`夜の帳`・`昼の帳`）の WCAG AA（4.5:1 以上）コントラスト比テスト（`tests/contrast.test.ts`）・SSE パーサ＆API クライアント単体テスト（`tests/*.test.ts`）・実 `apps/api` とのライブ SSE 結合スモークテスト
+
+---
+
+## 5. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
 
 | 項目 | 状態 | 構築済みリソース / メモ |
 |---|---|---|
@@ -63,17 +73,19 @@
 
 ---
 
-## 5. 公開前・既知の未解決事項（Open Items）
+## 6. 公開前・既知の未解決事項（Open Items）
 
 1. **特商法・問い合わせ先プレースホルダー入力**：公開前に `apps/web/src/pages/legal/legalData.ts` の 5 箇所の `【公開前要設定：...】`（`operatorName`, `representativeName`, `address`, `phone`, `contactEmail`）を実値へ更新する。
 2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
+3. **実機端末でのタッチ・ブラウザ疎通確認**：Week 3 の「導入 3 幕スワイプ」「上端スワイプ幕制御」「クリップボード画像貼り付け／コピー」の iOS Safari / Android Chrome 実機確認（開発環境のローカル CLI 環境には実機エミュレータが無いため未実施）。
 
 ---
 
-## 6. 次のアクション（Week 3: M3 — フロントエンド体験コア ＆ 濾過 UX 完成）
+## 7. 次のアクション（Week 4: M4 — 認証・アカウント削除・ゆるい状態共有・お暇タイマー）
 
-* [ ] 「『帳』とは…」導入 3 幕演出（縦書き／字間明朝、第 3 幕スワイプ体験、`prefers-reduced-motion: reduce` 簡略化、設定画面からの再再生対応）
-* [ ] 最小 3 タブ構成（`濾過` / `帳` / `結び`）＋全画面上端ハンドルからの「帳を下ろす／上げる」60fps Pointer Events スワイプ幕制御（ローカル完結・オフライン対応）
-* [ ] 「濾過」タブ：画像選択・クリップボード貼り付け・テキスト入力、初回実行直前の外部 AI 送信・零残存同意モーダル、`fetch` + `ReadableStream` SSE パーサ、関係性 6 チップ＋自動判定、スタンス選択
-* [ ] 第 1 段階（緊急度バッジ・トゲ抜き要約・一言ねぎらい）即座表示 ＋ 第 2 段階（`丁寧` / `やわらかめ` / `まずは保留` 3 カード）フェードイン、調整 5 チップ、ワンタップコピー＋`URL.revokeObjectURL` 即時破棄＋静かな完了トースト
-* [ ] iOS Safari / Android Chrome 実機確認、明暗両モードコントラスト比 WCAG AA（4.5:1 以上）検証
+* [ ] Backend 認証系実装（`POST /v1/auth/magic-link`、`POST /v1/auth/session`、`POST /v1/auth/refresh`、`POST /v1/auth/logout`、`DELETE /v1/auth/me` ＆ Apple `/auth/revoke` 失効後物理削除）
+* [ ] Backend 状態共有系実装（`GET/PUT /v1/status/me`、`POST /v1/status/me/rotate-link` 単一トランザクション絶縁、`GET /v1/status/public/{share_slug}`、`GET/POST /v1/status/following`、`DELETE /v1/status/following/{id}`）
+* [ ] Frontend 認証・削除 UI（Apple / Google / Magic Link ログイン画面、2 ステップアカウント削除 UI と OS 定期購読非自動解約注記）
+* [ ] Frontend 「結び」状態共有 UI（共有リンク発行／再発行、公開ステータス閲覧 `/share/:slug`、フォロー登録／静かな解除）
+* [ ] Frontend 「お暇タイマー」（無料：静かな予定通知／有料：着信風独自シミュレーション UI・カスタムラベルローカル保存・PWA 前面待機仕様案内）
+* [ ] 新規登録 → お試し 3 回 → 状態共有 → `rotate-link` フォロワー失効 → `DELETE /v1/auth/me` 全削除の E2E 結合検証
