@@ -11,7 +11,8 @@
     "check:api-types": "node scripts/generate-api-types.mjs --check",
     "typecheck": "tsc -b",
     "lint": "eslint .",
-    "check": "pnpm run check:api-types && pnpm run typecheck && pnpm run lint && pnpm run build"
+    "test": "node --test tests/*.test.ts",
+    "check": "pnpm run check:api-types && pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build"
   },
   "dependencies": {
     "framer-motion": "^14.14.0",

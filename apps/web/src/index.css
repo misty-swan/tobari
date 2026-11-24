@@ -4,6 +4,7 @@
 @theme inline {
   --color-tobari-bg: var(--tobari-bg);
   --color-tobari-surface: var(--tobari-surface);
+  --color-tobari-surface-subtle: var(--tobari-surface-subtle);
   --color-tobari-overlay: var(--tobari-overlay);
   --color-tobari-text-primary: var(--tobari-text-primary);
   --color-tobari-text-secondary: var(--tobari-text-secondary);
@@ -11,7 +12,13 @@
   --color-tobari-urgency-medium: var(--tobari-urgency-medium);
   --color-tobari-urgency-high: var(--tobari-urgency-high);
   --color-tobari-accent-plus: var(--tobari-accent-plus);
+  --color-tobari-btn-primary-bg: var(--tobari-btn-primary-bg);
+  --color-tobari-btn-primary-text: var(--tobari-btn-primary-text);
+  --color-tobari-chip-active-bg: var(--tobari-chip-active-bg);
+  --color-tobari-chip-active-text: var(--tobari-chip-active-text);
   --color-tobari-border: var(--tobari-border);
+  --color-tobari-border-strong: var(--tobari-border-strong);
+  --color-tobari-focus-ring: var(--tobari-focus-ring);
 
   --font-serif: var(--tobari-font-serif);
   --font-sans: var(--tobari-font-sans);
@@ -26,10 +33,25 @@
     background-color: var(--tobari-bg);
     color: var(--tobari-text-primary);
     font-family: var(--tobari-font-sans);
+    overscroll-behavior-y: contain;
     transition:
       background-color var(--tobari-duration-standard) var(--tobari-ease-silk),
       color var(--tobari-duration-standard) var(--tobari-ease-silk);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  :focus-visible {
+    outline: 2px solid var(--tobari-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.writing-vertical-rl {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+
+.tobari-ease-silk {
+  transition-timing-function: var(--tobari-ease-silk);
 }

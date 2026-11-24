@@ -1,4 +1,4 @@
-import type { components, paths } from './generated';
+import type { components, paths } from './generated.ts';
 
 export type { components, paths };
 
@@ -22,3 +22,16 @@ export type CreateFollowingRequest = components['schemas']['CreateFollowingReque
 export type AuthSessionRequest = components['schemas']['AuthSessionRequest'];
 export type AuthSessionResponse = components['schemas']['AuthSessionResponse'];
 export type AuthUserSummary = components['schemas']['AuthUserSummary'];
+
+export type RelationshipInput = NonNullable<
+  paths['/v1/tobari/filter']['post']['requestBody']['content']['multipart/form-data']['relationship']
+>;
+export type FilterStance = NonNullable<
+  paths['/v1/tobari/filter']['post']['requestBody']['content']['multipart/form-data']['stance']
+>;
+export type DetectedRelationship = SseFilterResultEvent['detected_relationship'];
+export type UrgencyLevel = SseFilterResultEvent['urgency'];
+export type ReplyStyle = ReplyOption['style'];
+export type RefineAdjustment = RefineRequest['adjustment'];
+export type CurtainState = TobariStatusPayload['curtain_state'];
+export type PresetMessageCode = TobariStatusPayload['preset_message_code'];
