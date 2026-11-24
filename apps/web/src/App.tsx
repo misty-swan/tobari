@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { motion } from 'framer-motion';
 
 import { fetchHealth } from './api/client';
 import type { HealthResponse, SseFilterResultEvent } from './api/types';
+import { AccountDeletionPage } from './pages/legal/AccountDeletionPage';
+import { LEGAL_LINKS } from './pages/legal/legalData';
+import { PrivacyPage } from './pages/legal/PrivacyPage';
+import { TermsPage } from './pages/legal/TermsPage';
+import { TokushohoPage } from './pages/legal/TokushohoPage';
 import { applyThemeToDocument, useThemeStore } from './stores/themeStore';
 
 type HealthCheckState =
@@ -35,14 +40,64 @@ const URGENCY_SAMPLES: readonly UrgencyTokenSample[] = [
   },
 ];
 
+function normalizePath(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
+function isModifiedClick(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return (
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  );
+}
+
 export function App() {
   const theme = useThemeStore((state) => state.theme);
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
   const [healthState, setHealthState] = useState<HealthCheckState>({ status: 'idle' });
+  const [currentPath, setCurrentPath] = useState<string>(() =>
+    typeof window === 'undefined' ? '/' : normalizePath(window.location.pathname),
+  );
 
   useEffect(() => {
     applyThemeToDocument(theme);
   }, [theme]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPath(normalizePath(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
+  const navigate = (nextPath: string) => {
+    const normalized = normalizePath(nextPath);
+    if (normalized !== currentPath) {
+      window.history.pushState(null, '', normalized);
+      setCurrentPath(normalized);
+    }
+    window.scrollTo({ top: 0 });
+  };
+
+  if (currentPath === '/legal/terms') {
+    return <TermsPage onNavigate={navigate} />;
+  }
+  if (currentPath === '/legal/privacy') {
+    return <PrivacyPage onNavigate={navigate} />;
+  }
+  if (currentPath === '/legal/tokushoho') {
+    return <TokushohoPage onNavigate={navigate} />;
+  }
+  if (currentPath === '/legal/account-deletion') {
+    return <AccountDeletionPage onNavigate={navigate} />;
+  }
 
   const handleCheckHealth = async () => {
     setHealthState({ status: 'checking' });
@@ -54,8 +109,16 @@ export function App() {
     }
   };
 
+  const handleLegalLinkClick = (event: MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (isModifiedClick(event)) {
+      return;
+    }
+    event.preventDefault();
+    navigate(path);
+  };
+
   return (
-    <div className="min-h-dvh bg-tobari-bg px-6 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-tobari-text-primary">
+    <div className="min-h-dvh bg-tobari-bg px-6 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2.5rem,env(safe-area-inset-bottom))] text-tobari-text-primary">
       <motion.main
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -138,6 +201,24 @@ export function App() {
             </p>
           )}
         </section>
+
+        <footer className="border-t border-tobari-border pt-6">
+          <nav aria-label="法的情報・ポリシー">
+            <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-tobari-text-secondary">
+              {LEGAL_LINKS.map((item) => (
+                <li key={item.path}>
+                  <a
+                    href={item.path}
+                    onClick={(event) => handleLegalLinkClick(event, item.path)}
+                    className="underline decoration-tobari-border underline-offset-4 transition-colors hover:text-tobari-text-primary hover:decoration-tobari-accent-plus"
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </footer>
       </motion.main>
     </div>
   );
