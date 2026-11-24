@@ -1,9 +1,13 @@
 import { create } from 'zustand';
 
 import type { CurtainState, PresetMessageCode } from '../api/types';
+import {
+  computeExpectedReturnIso,
+  type BatteryLevel,
+  type RestDuration,
+} from '../lib/curtainData';
 
-export type RestDuration = '30m' | '2h' | 'tonight' | 'undecided';
-export type BatteryLevel = 1 | 2 | 3 | 4 | 5;
+export type { BatteryLevel, RestDuration };
 
 const CURTAIN_STORAGE_KEY = 'tobari:curtain-state';
 
@@ -22,28 +26,6 @@ const DEFAULT_SNAPSHOT: PersistedCurtainSnapshot = {
   batteryLevel: 3,
   presetMessageCode: 'resting',
 };
-
-export function computeExpectedReturnIso(
-  duration: RestDuration,
-  nowMs: number = Date.now(),
-): string | null {
-  switch (duration) {
-    case '30m':
-      return new Date(nowMs + 30 * 60 * 1000).toISOString();
-    case '2h':
-      return new Date(nowMs + 2 * 60 * 60 * 1000).toISOString();
-    case 'tonight': {
-      const target = new Date(nowMs);
-      if (target.getHours() >= 7) {
-        target.setDate(target.getDate() + 1);
-      }
-      target.setHours(7, 0, 0, 0);
-      return target.toISOString();
-    }
-    case 'undecided':
-      return null;
-  }
-}
 
 function isValidDuration(value: unknown): value is RestDuration {
   return value === '30m' || value === '2h' || value === 'tonight' || value === 'undecided';
