@@ -1,0 +1,45 @@
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --tobari-bg: #111317;
+  --tobari-surface: #1b1f26;
+  --tobari-overlay: rgba(24, 30, 42, 0.86);
+  --tobari-overlay-blur: 18px;
+  --tobari-text-primary: #eae7e1;
+  --tobari-text-secondary: #9499a3;
+  --tobari-urgency-low: #7ea1b2;
+  --tobari-urgency-medium: #c8a878;
+  --tobari-urgency-high: #d48484;
+  --tobari-accent-plus: #c8a878;
+  --tobari-border: rgba(234, 231, 225, 0.12);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --tobari-bg: #f6f3ec;
+  --tobari-surface: #ffffff;
+  --tobari-overlay: rgba(246, 243, 236, 0.88);
+  --tobari-overlay-blur: 18px;
+  --tobari-text-primary: #1f2329;
+  --tobari-text-secondary: #5a606b;
+  --tobari-urgency-low: #365b6d;
+  --tobari-urgency-medium: #856229;
+  --tobari-urgency-high: #9e3f3f;
+  --tobari-accent-plus: #856229;
+  --tobari-border: rgba(31, 35, 41, 0.12);
+}
+
+:root {
+  --tobari-font-serif: 'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
+  --tobari-font-sans: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+  --tobari-ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --tobari-duration-standard: 320ms;
+  --tobari-duration-curtain: 520ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --tobari-duration-standard: 0.01ms;
+    --tobari-duration-curtain: 0.01ms;
+  }
+}

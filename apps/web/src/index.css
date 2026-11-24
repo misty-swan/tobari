@@ -1,0 +1,35 @@
+@import 'tailwindcss';
+@import './styles/tokens.css';
+
+@theme inline {
+  --color-tobari-bg: var(--tobari-bg);
+  --color-tobari-surface: var(--tobari-surface);
+  --color-tobari-overlay: var(--tobari-overlay);
+  --color-tobari-text-primary: var(--tobari-text-primary);
+  --color-tobari-text-secondary: var(--tobari-text-secondary);
+  --color-tobari-urgency-low: var(--tobari-urgency-low);
+  --color-tobari-urgency-medium: var(--tobari-urgency-medium);
+  --color-tobari-urgency-high: var(--tobari-urgency-high);
+  --color-tobari-accent-plus: var(--tobari-accent-plus);
+  --color-tobari-border: var(--tobari-border);
+
+  --font-serif: var(--tobari-font-serif);
+  --font-sans: var(--tobari-font-sans);
+
+  --ease-silk: var(--tobari-ease-silk);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: var(--tobari-bg);
+    color: var(--tobari-text-primary);
+    font-family: var(--tobari-font-sans);
+    transition:
+      background-color var(--tobari-duration-standard) var(--tobari-ease-silk),
+      color var(--tobari-duration-standard) var(--tobari-ease-silk);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}

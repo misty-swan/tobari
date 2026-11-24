@@ -1,0 +1,12 @@
+{
+  "name": "tobari",
+  "private": true,
+  "packageManager": "pnpm@12.14.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @tobari/web dev",
+    "build:web": "pnpm --filter @tobari/web build",
+    "generate:api-types": "pnpm --filter @tobari/web generate:api-types",
+    "check:api-types": "pnpm --filter @tobari/web check:api-types",
+    "check": "pnpm --filter @tobari/web check"
+  }
+}
