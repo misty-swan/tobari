@@ -19,6 +19,7 @@
 | `05_database_and_api_spec.md` | **DB＆API 仕様書**：Turso テーブル定義、Rust エンドポイント一覧、SSE イベント仕様、レートリミット＆フェアユース制御 |
 | `06_monetization_and_unit_economics.md` | **マネタイズ＆原価設計書**：無料／有料プラン構成、1回あたり AI 原価シミュレーション、消費税・手数料反映後の損益分岐点、課金基盤設計 |
 | `07_pwa_to_native_release_guide.md` | **PWA〜ストア展開＆審査対策ガイド**：Workbox PWA 最適化、Capacitor ネイティブ拡張、App Store / Google Play 審査対策、CI/CD 構成 |
+| `08_implementation_roadmap.md` | **実装ロードマップ（WBS＆マイルストーン）**：Phase 1〜3 の週別タスク分解、依存関係、外部手続きリードタイム、Go/No-Go 検証ゲート |
 
 ## 機械可読スキーマ（`schemas/`）
 
