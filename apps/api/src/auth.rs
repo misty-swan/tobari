@@ -1,0 +1,277 @@
+use axum::http::{HeaderMap, header};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{error::ApiError, quota::hash_guest_ip, state::AppState};
+
+const JWT_ISSUER: &str = "tobari-api";
+const JWT_AUDIENCE: &str = "tobari-app";
+const JWT_TOKEN_USE: &str = "access";
+
+/// Subscription plan tier stored in `users.plan_tier`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanTier {
+    Free,
+    Plus,
+}
+
+impl PlanTier {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "free" => Some(Self::Free),
+            "plus" => Some(Self::Plus),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Plus => "plus",
+        }
+    }
+}
+
+/// Caller tier serialized in `QuotaResponse` and SSE `event: meta`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallerTier {
+    Guest,
+    Free,
+    Plus,
+}
+
+impl CallerTier {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Guest => "guest",
+            Self::Free => "free",
+            Self::Plus => "plus",
+        }
+    }
+}
+
+/// Standard access token JWT claims issued by tobari API.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccessTokenClaims {
+    pub sub: String,
+    pub exp: u64,
+    pub iat: u64,
+    pub iss: String,
+    pub aud: String,
+    pub token_use: String,
+}
+
+/// Encode an HS256 access token JWT (primarily used by auth routes & integration tests).
+pub fn encode_access_token(
+    user_id: &str,
+    jwt_secret: &str,
+    now_unix_secs: i64,
+    ttl_secs: u64,
+) -> Result<String, jsonwebtoken::errors::Error> {
+    let iat = u64::try_from(now_unix_secs.max(0)).unwrap_or(0);
+    let claims = AccessTokenClaims {
+        sub: user_id.to_owned(),
+        exp: iat.saturating_add(ttl_secs),
+        iat,
+        iss: JWT_ISSUER.to_owned(),
+        aud: JWT_AUDIENCE.to_owned(),
+        token_use: JWT_TOKEN_USE.to_owned(),
+    };
+    let key = EncodingKey::from_secret(jwt_secret.as_bytes())?;
+    encode(&Header::new(Algorithm::HS256), &claims, &key)
+}
+
+/// Verify an HS256 access token JWT against issuer, audience, token_use, and current clock.
+pub fn verify_access_token(
+    token: &str,
+    jwt_secret: &str,
+    now_unix_secs: i64,
+) -> Result<AccessTokenClaims, ApiError> {
+    let key = DecodingKey::from_secret(jwt_secret.as_bytes())
+        .map_err(|_| ApiError::internal_error("認証設定エラーが発生しました。"))?;
+
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.validate_exp = false;
+    validation.validate_nbf = false;
+    validation.set_issuer(&[JWT_ISSUER]);
+    validation.set_audience(&[JWT_AUDIENCE]);
+
+    let token_data = decode::<AccessTokenClaims>(token, &key, &validation)
+        .map_err(|_| ApiError::unauthorized("認証トークンが無効または期限切れです。"))?;
+
+    let claims = token_data.claims;
+    if claims.token_use != JWT_TOKEN_USE || claims.sub.trim().is_empty() {
+        return Err(ApiError::unauthorized("認証トークンが無効です。"));
+    }
+
+    let now_u64 = u64::try_from(now_unix_secs).unwrap_or(0);
+    if now_unix_secs < 0 || claims.exp <= now_u64 {
+        return Err(ApiError::unauthorized(
+            "認証トークンの有効期限が切れています。",
+        ));
+    }
+
+    Ok(claims)
+}
+
+/// Authenticated user record loaded from `users`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthenticatedUser {
+    pub id: String,
+    pub plan_tier: PlanTier,
+    pub trial_hydrogen_remaining: u32,
+    pub trial_refine_remaining: u32,
+}
+
+/// Resolved request caller (either anonymous device guest or authenticated user).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Caller {
+    Guest {
+        device_id: String,
+        subject_key: String,
+        ip_hash: String,
+    },
+    User(AuthenticatedUser),
+}
+
+impl Caller {
+    pub fn tier(&self) -> CallerTier {
+        match self {
+            Self::Guest { .. } => CallerTier::Guest,
+            Self::User(u) => match u.plan_tier {
+                PlanTier::Free => CallerTier::Free,
+                PlanTier::Plus => CallerTier::Plus,
+            },
+        }
+    }
+
+    pub fn subject_key(&self) -> String {
+        match self {
+            Self::Guest { subject_key, .. } => subject_key.clone(),
+            Self::User(u) => format!("user:{}", u.id),
+        }
+    }
+}
+
+/// Resolve caller for endpoints supporting both Bearer JWT and `X-Tobari-Device-Id` guests.
+///
+/// If an `Authorization` header is present, it MUST be a valid Bearer JWT belonging to an
+/// existing user; invalid tokens are never silently downgraded to guest access.
+pub async fn extract_caller_allow_guest(
+    headers: &HeaderMap,
+    state: &AppState,
+    daily_key: &str,
+) -> Result<Caller, ApiError> {
+    if headers.contains_key(header::AUTHORIZATION) {
+        let user = extract_authenticated_user(headers, state).await?;
+        return Ok(Caller::User(user));
+    }
+
+    let raw_device_id = headers
+        .get("x-tobari-device-id")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ApiError::unauthorized(
+                "認証トークンまたは X-Tobari-Device-Id ヘッダを指定してください。",
+            )
+        })?;
+
+    let parsed = Uuid::parse_str(raw_device_id).map_err(|_| {
+        ApiError::invalid_device_id("X-Tobari-Device-Id は有効な UUID 形式で指定してください。")
+    })?;
+    let device_id = parsed.hyphenated().to_string();
+    let subject_key = format!("guest:{device_id}");
+    let raw_ip = extract_client_ip(headers);
+    let ip_hash = hash_guest_ip(state.config.ip_hash_secret.as_bytes(), daily_key, raw_ip);
+
+    Ok(Caller::Guest {
+        device_id,
+        subject_key,
+        ip_hash,
+    })
+}
+
+/// Resolve an authenticated user strictly from `Authorization: Bearer <jwt>`.
+pub async fn extract_authenticated_user(
+    headers: &HeaderMap,
+    state: &AppState,
+) -> Result<AuthenticatedUser, ApiError> {
+    let auth_header = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .ok_or_else(|| ApiError::unauthorized("認証が必要です。"))?;
+
+    let (scheme, token) = auth_header
+        .split_once(' ')
+        .ok_or_else(|| ApiError::unauthorized("Authorization ヘッダの形式が不正です。"))?;
+    if !scheme.eq_ignore_ascii_case("bearer") || token.trim().is_empty() {
+        return Err(ApiError::unauthorized(
+            "Bearer トークンを指定してください。",
+        ));
+    }
+
+    let now_unix_secs = state.clock.now_unix_secs();
+    let claims = verify_access_token(token.trim(), &state.config.jwt_secret, now_unix_secs)?;
+    load_user_by_id(state, &claims.sub).await
+}
+
+async fn load_user_by_id(state: &AppState, user_id: &str) -> Result<AuthenticatedUser, ApiError> {
+    let conn = state
+        .db
+        .connect()
+        .await
+        .map_err(|_| ApiError::db_unavailable())?;
+    let mut rows = conn
+        .query(
+            "SELECT id, plan_tier, trial_hydrogen_remaining, trial_refine_remaining
+             FROM users
+             WHERE id = ?1
+             LIMIT 1;",
+            [user_id],
+        )
+        .await
+        .map_err(|_| ApiError::db_unavailable())?;
+
+    let row = rows
+        .next()
+        .await
+        .map_err(|_| ApiError::db_unavailable())?
+        .ok_or_else(|| ApiError::unauthorized("該当するユーザーが見つかりません。"))?;
+
+    let id: String = row.get(0).map_err(|_| ApiError::db_unavailable())?;
+    let plan_raw: String = row.get(1).map_err(|_| ApiError::db_unavailable())?;
+    let trial_hydrogen: i64 = row.get(2).map_err(|_| ApiError::db_unavailable())?;
+    let trial_refine: i64 = row.get(3).map_err(|_| ApiError::db_unavailable())?;
+
+    let plan_tier = PlanTier::parse(&plan_raw).ok_or_else(ApiError::db_unavailable)?;
+
+    Ok(AuthenticatedUser {
+        id,
+        plan_tier,
+        trial_hydrogen_remaining: u32::try_from(trial_hydrogen.max(0)).unwrap_or(0),
+        trial_refine_remaining: u32::try_from(trial_refine.max(0)).unwrap_or(0),
+    })
+}
+
+fn extract_client_ip(headers: &HeaderMap) -> &str {
+    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        && let Some(first) = xff.split(',').map(str::trim).find(|s| !s.is_empty())
+    {
+        return first;
+    }
+
+    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
+        let trimmed = real_ip.trim();
+        if !trimmed.is_empty() {
+            return trimmed;
+        }
+    }
+
+    "unknown"
+}

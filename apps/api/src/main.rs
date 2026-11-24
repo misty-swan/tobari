@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use tobari_api::{
-    build_router, config::AppConfig, db::DbPool, migrations::run_migrations, state::AppState,
-    telemetry::init_tracing,
+    build_router, config::AppConfig, db::DbPool, llm::gemini::verify_gemini_models_startup,
+    migrations::run_migrations, state::AppState, telemetry::init_tracing,
 };
 use tokio::net::TcpListener;
 
@@ -21,6 +21,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if migrate_only {
         return Ok(());
+    }
+
+    if let Err(err) = config.validate_paid_tier_policy() {
+        tracing::error!(event = "startup_config_policy_failed", error = %err);
+        return Err(err.into());
+    }
+
+    if config.gemini_verify_models_on_startup {
+        if let Err(err) = verify_gemini_models_startup(&config).await {
+            tracing::error!(event = "startup_gemini_verify_failed", error = %err);
+            return Err(err.into());
+        }
+        tracing::info!(event = "startup_gemini_verify_succeeded");
     }
 
     let bind_addr = format!("{}:{}", config.host, config.port);

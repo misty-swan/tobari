@@ -1,4 +1,5 @@
 pub mod health;
+pub mod tobari;
 
 use crate::error::ApiError;
 

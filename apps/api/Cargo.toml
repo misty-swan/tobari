@@ -13,7 +13,11 @@ name = "tobari-api"
 path = "src/main.rs"
 
 [dependencies]
+async-trait = "0.1"
 axum = { version = "0.8", features = ["multipart", "macros"] }
+base64 = "0.22"
+bytes = "1"
+futures-core = "0.3"
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["use_pem", "rust_crypto"] }

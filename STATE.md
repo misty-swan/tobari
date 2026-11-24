@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-24
-* **現在フェーズ**: Phase 1 — **Week 1 (M1) 完了** ／ 次：**Week 2 (M2)**
+* **現在フェーズ**: Phase 1 — **Week 2 (M2) 完了** ／ 次：**Week 3 (M3)**
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -12,8 +12,8 @@
 | フェーズ | マイルストーン | 期間目安 | 状態 | 主な到達目標 |
 |---|---|---|---|---|
 | **Phase 1**<br>PWA 完成＆公開 | **M1**: 基盤・DB・CI/CD | Week 1 | **完了** | モノレポ、OpenAPI 型生成、Turso 初期スキーマ、Cloud Run/Pages 骨格、CI、法務ページ下書き |
-| | **M2**: コア AI ＆ クォータ | Week 2 | **次に着手** | Gemini ハイブリッド通信、2段階 SSE、フォールバック、日次／バースト制御 |
-| | **M3**: UX コア ＆ 濾過画面 | Week 3 | 未着手 | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル |
+| | **M2**: コア AI ＆ クォータ | Week 2 | **完了** | Gemini ハイブリッド通信、2段階 SSE、フォールバック、日次／バースト制御 |
+| | **M3**: UX コア ＆ 濾過画面 | Week 3 | **次に着手** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル |
 | | **M4**: 認証・共有・お暇タイマー | Week 4 | 未着手 | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
 | | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | 未着手 | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
 | | **M6**: 監査・最適化・**PWA 公開** | Week 6 | 未着手 | 零残存セキュリティ監査、Lighthouse 95+ 達成、本番デプロイ＆一般公開 |
@@ -31,12 +31,24 @@
 * [x] Backend 基盤（`apps/api`）：`axum 0.8` / `libsql` / `tower-http` / `tracing`、接続ごとの `PRAGMA foreign_keys = ON;` 強制、埋め込み `001_initial_schema.sql` マイグレーションランナー、`GET /healthz`、CORS（PWA ＋ `capacitor://localhost` / `https://localhost`）、零残存 JSON ログ
 * [x] Backend 結合テスト（インメモリ SQLite 全 9 テーブル＆冪等性・外部キー／`ON DELETE CASCADE`・全 `CHECK`/`UNIQUE` 制約、`/healthz`・CORS・JSON ログ非漏洩）
 * [x] Frontend 基盤（`apps/web`）：Vite 8 + React 19 + TypeScript (`~5.9.3`) + Tailwind CSS v4 + Zustand + Framer Motion、`openapi-typescript` 自動生成＆差分チェック、明暗カラーパレット（`夜の帳`・`昼の帳`）＆タイポグラフィ、Cloudflare Pages SPA 用 `public/_redirects`
-* [x] CI 構築（`.github/workflows/ci.yml`）：`pnpm check` および `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` / `cargo test`
+* [x] CI 構築（`.github/workflows/ci.yml`）：`pnpm check` および `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings`・`cargo test`
 * [x] 法務ページ下書き（`apps/web/src/pages/legal/`）：`/legal/terms`、`/legal/privacy`、`/legal/tokushoho`、`/legal/account-deletion`（クライアント側ルーティング込み）
 
 ---
 
-## 3. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
+## 3. Week 2（M2）完了項目チェックリスト
+
+* [x] `async trait LlmProvider` と `GeminiFlashLiteClient` / `GeminiHydrogenClient` の実装（`thinkingConfig: { thinkingLevel: "low" }`, `maxOutputTokens: 2560`, 起動時 Paid Tier ポリシー＆モデル検証チェック）
+* [x] 4 つの Structured Outputs スキーマ（`gemini_filter_response`, `gemini_reply_response`, `gemini_combined_response`, `gemini_refine_response`）の組み込み、`urgency_label` と固定キー `polite`/`soft`/`hold` 配列化・ラベル付与の決定論的処理、文字数超過検証（穏当超過の自然整形／極端超過の拒否）
+* [x] `DefaultBodyLimit::max(10 * 1024 * 1024)` ＋ `tokio::task::spawn_blocking` によるメモリ内画像リサイズ（長辺最大 1280px・JPEG 品質 82%・アルファ白背景合成・EXIF 自動破棄）
+* [x] `POST /v1/tobari/filter`（無料／お試し消費後／フェアユース時は `3.5-flash-lite` 1 リクエスト統合、有料／お試し時は `Arc<PreparedInput>` 共有による Task A / Task B 並列先行起動、12 秒タイムアウト／エラー時 `fallback: true` 自動切替、`CancellationToken` ＋ `AbortOnDrop` 切断時即時 `abort()`、SSE ヘッダ＆15 秒 keep-alive）
+* [x] `POST /v1/tobari/refine`（Bearer JWT 必須、画像非再送、有料／お試し残数制御、`3.5-flash-lite` フォールバック＆フェアユース切替対応）および `GET /v1/tobari/quota` の実装
+* [x] レートリミット実装（JST 0:00 リセット、ゲスト UUID 1 日 3 回＋日次ソルト付き HMAC-SHA256 匿名 IP 1 日 15 回、全ユーザー 1 分 10 リクエストバースト制限、上流 AI 成功時のみクォータ減算）
+* [x] モック Gemini サーバーによる Rust 結合テスト（2 段階 SSE 順序、12 秒タイムアウト／5xx／429 時フォールバック、クライアント切断時タスク中断＆未消費、ストリーム前 `429` JSON とストリーム中 `event: error` 未消費分離、画像リサイズ／EXIF 破棄／413 拒否、`/refine` 全分岐、零残存 JSON ログ検証）
+
+---
+
+## 4. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
 
 | 項目 | 状態 | 構築済みリソース / メモ |
 |---|---|---|
@@ -51,19 +63,17 @@
 
 ---
 
-## 4. 公開前・既知の未解決事項（Open Items）
+## 5. 公開前・既知の未解決事項（Open Items）
 
 1. **特商法・問い合わせ先プレースホルダー入力**：公開前に `apps/web/src/pages/legal/legalData.ts` の 5 箇所の `【公開前要設定：...】`（`operatorName`, `representativeName`, `address`, `phone`, `contactEmail`）を実値へ更新する。
-2. **`apps/api/Cargo.toml` の未使用依存警告 3 件**：`image`・`jsonwebtoken`・`reqwest` は Week 2 / Week 4 実装向けにあらかじめ組み込んでいるため現時点で未参照警告が出る（`cargo clippy --all-targets -- -D warnings` および `cargo test` は通過）。Week 2・Week 4 実装完了時に解消される。
+2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
 
 ---
 
-## 5. 次のアクション（Week 2: M2 — Rust コア AI パイプライン ＆ クォータ制御）
+## 6. 次のアクション（Week 3: M3 — フロントエンド体験コア ＆ 濾過 UX 完成）
 
-* [ ] `async trait LlmProvider` と `GeminiFlashLiteClient` / `GeminiHydrogenClient` の実装（`thinkingConfig: { thinkingLevel: "low" }`, `maxOutputTokens: 2560`, 起動時 Paid Tier チェック）
-* [ ] 4 つの Structured Outputs スキーマ（`gemini_filter_response`, `gemini_reply_response`, `gemini_combined_response`, `gemini_refine_response`）の組み込み、`urgency_label` と固定キー `polite`/`soft`/`hold` 配列化・ラベル付与の決定論的処理、文字数超過検証
-* [ ] `DefaultBodyLimit::max(10 * 1024 * 1024)` ＋ `tokio::task::spawn_blocking` によるメモリ内画像リサイズ（長辺最大 1280px・JPEG 品質 82%・EXIF 自動破棄）
-* [ ] `POST /v1/tobari/filter`（無料／フェアユース時は `3.5-flash-lite` 1 リクエスト統合、有料／お試し時は `Arc<PreparedInput>` 共有による Task A / Task B 並列先行起動、12 秒タイムアウト時 `fallback: true` 自動切替、`CancellationToken` 切断時 `abort()`、SSE ヘッダ＆15 秒 keep-alive）
-* [ ] `POST /v1/tobari/refine`（画像非再送・`3.5-flash-lite` フォールバック対応）および `GET /v1/tobari/quota` の実装
-* [ ] レートリミット実装（JST 0:00 リセット、ゲスト UUID 1 日 3 回＋日次ソルト付き HMAC-SHA256 匿名 IP 1 日 15 回、全ユーザー 1 分 10 リクエストバースト制限、上流 AI 成功時のみクォータ減算）
-* [ ] モック Gemini サーバーによる Rust 結合テスト（2 段階 SSE 順序、12 秒タイムアウト時フォールバック、クライアント切断時タスク中断、ストリーム前 `429` JSON とストリーム中 `event: error` 未消費分離）
+* [ ] 「『帳』とは…」導入 3 幕演出（縦書き／字間明朝、第 3 幕スワイプ体験、`prefers-reduced-motion: reduce` 簡略化、設定画面からの再再生対応）
+* [ ] 最小 3 タブ構成（`濾過` / `帳` / `結び`）＋全画面上端ハンドルからの「帳を下ろす／上げる」60fps Pointer Events スワイプ幕制御（ローカル完結・オフライン対応）
+* [ ] 「濾過」タブ：画像選択・クリップボード貼り付け・テキスト入力、初回実行直前の外部 AI 送信・零残存同意モーダル、`fetch` + `ReadableStream` SSE パーサ、関係性 6 チップ＋自動判定、スタンス選択
+* [ ] 第 1 段階（緊急度バッジ・トゲ抜き要約・一言ねぎらい）即座表示 ＋ 第 2 段階（`丁寧` / `やわらかめ` / `まずは保留` 3 カード）フェードイン、調整 5 チップ、ワンタップコピー＋`URL.revokeObjectURL` 即時破棄＋静かな完了トースト
+* [ ] iOS Safari / Android Chrome 実機確認、明暗両モードコントラスト比 WCAG AA（4.5:1 以上）検証

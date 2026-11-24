@@ -1,24 +1,105 @@
 use std::fmt;
 
+use zeroize::Zeroizing;
+
 const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: u16 = 8080;
 const DEFAULT_DATABASE_URL: &str = ":memory:";
 const DEFAULT_CORS_ORIGINS: [&str; 2] = ["http://localhost:5173", "http://127.0.0.1:5173"];
 const CAPACITOR_CORS_ORIGINS: [&str; 2] = ["capacitor://localhost", "https://localhost"];
 
-/// Errors returned while loading [`AppConfig`] from environment variables.
-#[derive(Debug)]
+pub const DEFAULT_GEMINI_API_BASE_URL: &str = "https://generativelanguage.googleapis.com";
+pub const DEFAULT_GEMINI_FILTER_MODEL: &str = "gemini-3.5-flash-lite";
+pub const DEFAULT_GEMINI_PREMIUM_MODEL: &str = "gemini-4-hydrogen";
+pub const DEFAULT_STAGE2_TIMEOUT_MS: u64 = 12_000;
+pub const DEFAULT_SSE_KEEP_ALIVE_SECS: u64 = 15;
+pub const DEFAULT_BURST_LIMIT_PER_MINUTE: usize = 10;
+
+const DEV_DEFAULT_JWT_SECRET: &str = "tobari-dev-only-jwt-secret-replace-in-prod-32b";
+const DEV_DEFAULT_IP_HASH_SECRET: &str = "tobari-dev-only-ip-hash-secret-replace-in-prod";
+
+/// Deployment environment controlling strict security and Paid Tier enforcement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEnv {
+    Development,
+    Staging,
+    Production,
+}
+
+impl AppEnv {
+    pub fn is_production_like(self) -> bool {
+        matches!(self, Self::Staging | Self::Production)
+    }
+
+    fn parse(raw: &str) -> Result<Self, ConfigError> {
+        match raw.to_ascii_lowercase().as_str() {
+            "development" | "dev" => Ok(Self::Development),
+            "staging" | "stage" => Ok(Self::Staging),
+            "production" | "prod" => Ok(Self::Production),
+            _ => Err(ConfigError::InvalidEnv {
+                value: raw.to_owned(),
+            }),
+        }
+    }
+}
+
+/// Errors returned while loading or validating [`AppConfig`].
+#[derive(Debug, PartialEq, Eq)]
 pub enum ConfigError {
-    InvalidPort { value: String },
-    InvalidBool { key: &'static str, value: String },
+    InvalidEnv {
+        value: String,
+    },
+    InvalidPort {
+        value: String,
+    },
+    InvalidBool {
+        key: &'static str,
+        value: String,
+    },
+    InvalidPositiveInt {
+        key: &'static str,
+        value: String,
+    },
+    InvalidUrl {
+        key: &'static str,
+        message: &'static str,
+    },
+    PaidTierRequired,
+    MissingSecret {
+        key: &'static str,
+    },
+    WeakSecret {
+        key: &'static str,
+    },
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidEnv { value } => write!(f, "invalid APP_ENV value: '{value}'"),
             Self::InvalidPort { value } => write!(f, "invalid PORT value: '{value}'"),
             Self::InvalidBool { key, value } => {
                 write!(f, "invalid boolean value for {key}: '{value}'")
+            }
+            Self::InvalidPositiveInt { key, value } => {
+                write!(f, "invalid positive integer value for {key}: '{value}'")
+            }
+            Self::InvalidUrl { key, message } => write!(f, "invalid {key}: {message}"),
+            Self::PaidTierRequired => write!(
+                f,
+                "GEMINI_PAID_TIER=true is required in staging and production environments to ensure zero-retention opt-out"
+            ),
+            Self::MissingSecret { key } => {
+                write!(
+                    f,
+                    "{key} must be configured in staging and production environments"
+                )
+            }
+            Self::WeakSecret { key } => {
+                write!(
+                    f,
+                    "{key} must be at least 32 bytes and not a dev/placeholder value"
+                )
             }
         }
     }
@@ -29,24 +110,52 @@ impl std::error::Error for ConfigError {}
 /// Runtime configuration for the tobari API server.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AppConfig {
+    pub app_env: AppEnv,
     pub host: String,
     pub port: u16,
     pub database_url: String,
     pub database_auth_token: Option<String>,
     pub cors_allowed_origins: Vec<String>,
     pub auto_migrate: bool,
+    pub gemini_api_key: Option<Zeroizing<String>>,
+    pub gemini_paid_tier: bool,
+    pub gemini_api_base_url: String,
+    pub gemini_filter_model: String,
+    pub gemini_premium_model: String,
+    pub gemini_verify_models_on_startup: bool,
+    pub jwt_secret: Zeroizing<String>,
+    pub ip_hash_secret: Zeroizing<String>,
+    pub stage2_timeout_ms: u64,
+    pub sse_keep_alive_secs: u64,
+    pub burst_limit_per_minute: usize,
 }
 
 impl fmt::Debug for AppConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let redacted_token = self.database_auth_token.as_ref().map(|_| "[REDACTED]");
+        let redacted_db_token = self.database_auth_token.as_ref().map(|_| "[REDACTED]");
+        let redacted_gemini_key = self.gemini_api_key.as_ref().map(|_| "[REDACTED]");
         f.debug_struct("AppConfig")
+            .field("app_env", &self.app_env)
             .field("host", &self.host)
             .field("port", &self.port)
             .field("database_url", &self.database_url)
-            .field("database_auth_token", &redacted_token)
+            .field("database_auth_token", &redacted_db_token)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
             .field("auto_migrate", &self.auto_migrate)
+            .field("gemini_api_key", &redacted_gemini_key)
+            .field("gemini_paid_tier", &self.gemini_paid_tier)
+            .field("gemini_api_base_url", &self.gemini_api_base_url)
+            .field("gemini_filter_model", &self.gemini_filter_model)
+            .field("gemini_premium_model", &self.gemini_premium_model)
+            .field(
+                "gemini_verify_models_on_startup",
+                &self.gemini_verify_models_on_startup,
+            )
+            .field("jwt_secret", &"[REDACTED]")
+            .field("ip_hash_secret", &"[REDACTED]")
+            .field("stage2_timeout_ms", &self.stage2_timeout_ms)
+            .field("sse_keep_alive_secs", &self.sse_keep_alive_secs)
+            .field("burst_limit_per_minute", &self.burst_limit_per_minute)
             .finish()
     }
 }
@@ -54,9 +163,28 @@ impl fmt::Debug for AppConfig {
 impl AppConfig {
     /// Load server configuration from process environment variables.
     pub fn from_env() -> Result<Self, ConfigError> {
-        let host = non_empty_env("HOST").unwrap_or_else(|| DEFAULT_HOST.to_owned());
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
 
-        let port = match non_empty_env("PORT") {
+    /// Load server configuration using a custom lookup closure (useful for deterministic tests).
+    pub fn from_lookup<F>(lookup: F) -> Result<Self, ConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let get = |key: &str| {
+            lookup(key)
+                .map(|v| v.trim().to_owned())
+                .filter(|v| !v.is_empty())
+        };
+
+        let app_env = match get("APP_ENV") {
+            Some(raw) => AppEnv::parse(&raw)?,
+            None => AppEnv::Development,
+        };
+
+        let host = get("HOST").unwrap_or_else(|| DEFAULT_HOST.to_owned());
+
+        let port = match get("PORT") {
             Some(raw) => raw
                 .parse::<u16>()
                 .map_err(|_| ConfigError::InvalidPort { value: raw })?,
@@ -64,30 +192,144 @@ impl AppConfig {
         };
 
         let database_url =
-            non_empty_env("TURSO_DATABASE_URL").unwrap_or_else(|| DEFAULT_DATABASE_URL.to_owned());
-        let database_auth_token = non_empty_env("TURSO_AUTH_TOKEN");
+            get("TURSO_DATABASE_URL").unwrap_or_else(|| DEFAULT_DATABASE_URL.to_owned());
+        let database_auth_token = get("TURSO_AUTH_TOKEN");
 
-        let cors_allowed_origins =
-            parse_cors_origins(non_empty_env("CORS_ALLOWED_ORIGINS").as_deref());
+        let cors_allowed_origins = parse_cors_origins(get("CORS_ALLOWED_ORIGINS").as_deref());
 
-        let auto_migrate = match non_empty_env("AUTO_MIGRATE") {
+        let auto_migrate = match get("AUTO_MIGRATE") {
             Some(raw) => parse_bool("AUTO_MIGRATE", &raw)?,
             None => true,
         };
 
+        let gemini_api_key = get("GEMINI_API_KEY").map(Zeroizing::new);
+        let gemini_paid_tier = match get("GEMINI_PAID_TIER") {
+            Some(raw) => parse_bool("GEMINI_PAID_TIER", &raw)?,
+            None => false,
+        };
+        let gemini_api_base_url = get("GEMINI_API_BASE_URL")
+            .unwrap_or_else(|| DEFAULT_GEMINI_API_BASE_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        if !gemini_api_base_url.starts_with("https://")
+            && !gemini_api_base_url.starts_with("http://")
+        {
+            return Err(ConfigError::InvalidUrl {
+                key: "GEMINI_API_BASE_URL",
+                message: "must start with http:// or https://",
+            });
+        }
+
+        let gemini_filter_model =
+            get("GEMINI_FILTER_MODEL").unwrap_or_else(|| DEFAULT_GEMINI_FILTER_MODEL.to_owned());
+        let gemini_premium_model =
+            get("GEMINI_PREMIUM_MODEL").unwrap_or_else(|| DEFAULT_GEMINI_PREMIUM_MODEL.to_owned());
+        let gemini_verify_models_on_startup = match get("GEMINI_VERIFY_MODELS_ON_STARTUP") {
+            Some(raw) => parse_bool("GEMINI_VERIFY_MODELS_ON_STARTUP", &raw)?,
+            None => false,
+        };
+
+        let jwt_secret =
+            Zeroizing::new(get("JWT_SECRET").unwrap_or_else(|| DEV_DEFAULT_JWT_SECRET.to_owned()));
+        let ip_hash_secret = Zeroizing::new(
+            get("IP_HASH_SECRET").unwrap_or_else(|| DEV_DEFAULT_IP_HASH_SECRET.to_owned()),
+        );
+
+        let stage2_timeout_ms = match get("STAGE2_TIMEOUT_MS") {
+            Some(raw) => parse_positive_u64("STAGE2_TIMEOUT_MS", &raw)?,
+            None => DEFAULT_STAGE2_TIMEOUT_MS,
+        };
+        let sse_keep_alive_secs = match get("SSE_KEEP_ALIVE_SECS") {
+            Some(raw) => parse_positive_u64("SSE_KEEP_ALIVE_SECS", &raw)?,
+            None => DEFAULT_SSE_KEEP_ALIVE_SECS,
+        };
+        let burst_limit_per_minute = match get("BURST_LIMIT_PER_MINUTE") {
+            Some(raw) => {
+                let parsed = parse_positive_u64("BURST_LIMIT_PER_MINUTE", &raw)?;
+                usize::try_from(parsed).map_err(|_| ConfigError::InvalidPositiveInt {
+                    key: "BURST_LIMIT_PER_MINUTE",
+                    value: raw,
+                })?
+            }
+            None => DEFAULT_BURST_LIMIT_PER_MINUTE,
+        };
+
         Ok(Self {
+            app_env,
             host,
             port,
             database_url,
             database_auth_token,
             cors_allowed_origins,
             auto_migrate,
+            gemini_api_key,
+            gemini_paid_tier,
+            gemini_api_base_url,
+            gemini_filter_model,
+            gemini_premium_model,
+            gemini_verify_models_on_startup,
+            jwt_secret,
+            ip_hash_secret,
+            stage2_timeout_ms,
+            sse_keep_alive_secs,
+            burst_limit_per_minute,
         })
+    }
+
+    /// Enforce Gemini Paid Tier zero-retention policy and secret hygiene on startup.
+    pub fn validate_paid_tier_policy(&self) -> Result<(), ConfigError> {
+        if self.app_env.is_production_like() {
+            if !self.gemini_paid_tier {
+                return Err(ConfigError::PaidTierRequired);
+            }
+
+            let api_key = self.gemini_api_key.as_deref().map(String::as_str).ok_or(
+                ConfigError::MissingSecret {
+                    key: "GEMINI_API_KEY",
+                },
+            )?;
+            if is_placeholder_secret(api_key) {
+                return Err(ConfigError::WeakSecret {
+                    key: "GEMINI_API_KEY",
+                });
+            }
+
+            if !self.gemini_api_base_url.starts_with("https://") {
+                return Err(ConfigError::InvalidUrl {
+                    key: "GEMINI_API_BASE_URL",
+                    message: "must use https:// in staging and production",
+                });
+            }
+
+            if self.jwt_secret.len() < 32
+                || self.jwt_secret.as_str() == DEV_DEFAULT_JWT_SECRET
+                || is_placeholder_secret(&self.jwt_secret)
+            {
+                return Err(ConfigError::WeakSecret { key: "JWT_SECRET" });
+            }
+
+            if self.ip_hash_secret.len() < 32
+                || self.ip_hash_secret.as_str() == DEV_DEFAULT_IP_HASH_SECRET
+                || is_placeholder_secret(&self.ip_hash_secret)
+            {
+                return Err(ConfigError::WeakSecret {
+                    key: "IP_HASH_SECRET",
+                });
+            }
+        } else if !self.gemini_paid_tier && self.gemini_api_key.is_some() {
+            tracing::warn!(
+                event = "gemini_paid_tier_disabled_dev_only",
+                "GEMINI_PAID_TIER is false; free-tier keys must never be used with real user content"
+            );
+        }
+
+        Ok(())
     }
 
     /// Deterministic configuration for unit and integration tests.
     pub fn for_test() -> Self {
         Self {
+            app_env: AppEnv::Development,
             host: "127.0.0.1".to_owned(),
             port: 0,
             database_url: DEFAULT_DATABASE_URL.to_owned(),
@@ -99,15 +341,28 @@ impl AppConfig {
                     .collect(),
             ),
             auto_migrate: true,
+            gemini_api_key: Some(Zeroizing::new("test-gemini-paid-api-key".to_owned())),
+            gemini_paid_tier: true,
+            gemini_api_base_url: DEFAULT_GEMINI_API_BASE_URL.to_owned(),
+            gemini_filter_model: DEFAULT_GEMINI_FILTER_MODEL.to_owned(),
+            gemini_premium_model: DEFAULT_GEMINI_PREMIUM_MODEL.to_owned(),
+            gemini_verify_models_on_startup: false,
+            jwt_secret: Zeroizing::new(DEV_DEFAULT_JWT_SECRET.to_owned()),
+            ip_hash_secret: Zeroizing::new(DEV_DEFAULT_IP_HASH_SECRET.to_owned()),
+            stage2_timeout_ms: DEFAULT_STAGE2_TIMEOUT_MS,
+            sse_keep_alive_secs: DEFAULT_SSE_KEEP_ALIVE_SECS,
+            burst_limit_per_minute: DEFAULT_BURST_LIMIT_PER_MINUTE,
         }
     }
 }
 
-fn non_empty_env(key: &str) -> Option<String> {
-    std::env::var(key)
-        .ok()
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
+fn is_placeholder_secret(value: &str) -> bool {
+    let lower = value.trim().to_ascii_lowercase();
+    lower.is_empty()
+        || lower.starts_with("replace_with")
+        || lower.starts_with("your_")
+        || lower.contains("changeme")
+        || lower.contains("placeholder")
 }
 
 fn parse_bool(key: &'static str, raw: &str) -> Result<bool, ConfigError> {
@@ -119,6 +374,22 @@ fn parse_bool(key: &'static str, raw: &str) -> Result<bool, ConfigError> {
             value: raw.to_owned(),
         }),
     }
+}
+
+fn parse_positive_u64(key: &'static str, raw: &str) -> Result<u64, ConfigError> {
+    let parsed = raw
+        .parse::<u64>()
+        .map_err(|_| ConfigError::InvalidPositiveInt {
+            key,
+            value: raw.to_owned(),
+        })?;
+    if parsed == 0 {
+        return Err(ConfigError::InvalidPositiveInt {
+            key,
+            value: raw.to_owned(),
+        });
+    }
+    Ok(parsed)
 }
 
 fn parse_cors_origins(raw: Option<&str>) -> Vec<String> {
@@ -159,4 +430,92 @@ fn merge_capacitor_origins(origins: Vec<String>) -> Vec<String> {
         }
     }
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn lookup_from<'a>(
+        pairs: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
+        move |key| map.get(key).cloned()
+    }
+
+    #[test]
+    fn defaults_and_redaction_work() {
+        let cfg = AppConfig::from_lookup(lookup_from([])).expect("defaults should parse");
+        assert_eq!(cfg.app_env, AppEnv::Development);
+        assert_eq!(cfg.stage2_timeout_ms, 12_000);
+        assert_eq!(cfg.sse_keep_alive_secs, 15);
+        assert_eq!(cfg.burst_limit_per_minute, 10);
+        assert_eq!(cfg.gemini_filter_model, "gemini-3.5-flash-lite");
+        assert_eq!(cfg.gemini_premium_model, "gemini-4-hydrogen");
+
+        let mut with_secret = cfg.clone();
+        with_secret.gemini_api_key = Some(Zeroizing::new("AIzaSuperSecretKeyValue".to_owned()));
+        let dbg = format!("{with_secret:?}");
+        assert!(!dbg.contains("AIzaSuperSecretKeyValue"));
+        assert!(!dbg.contains(DEV_DEFAULT_JWT_SECRET));
+        assert!(!dbg.contains(DEV_DEFAULT_IP_HASH_SECRET));
+        assert!(dbg.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn production_rejects_unpaid_tier_or_missing_secrets() {
+        let unpaid = AppConfig::from_lookup(lookup_from([
+            ("APP_ENV", "production"),
+            ("GEMINI_PAID_TIER", "false"),
+            ("GEMINI_API_KEY", "real-paid-tier-api-key-123456"),
+            ("JWT_SECRET", "prod-jwt-secret-with-more-than-32-chars!!"),
+            ("IP_HASH_SECRET", "prod-ip-secret-with-more-than-32-chars!"),
+        ]))
+        .expect("parse");
+        assert_eq!(
+            unpaid.validate_paid_tier_policy(),
+            Err(ConfigError::PaidTierRequired)
+        );
+
+        let missing_key = AppConfig::from_lookup(lookup_from([
+            ("APP_ENV", "staging"),
+            ("GEMINI_PAID_TIER", "true"),
+            ("JWT_SECRET", "prod-jwt-secret-with-more-than-32-chars!!"),
+            ("IP_HASH_SECRET", "prod-ip-secret-with-more-than-32-chars!"),
+        ]))
+        .expect("parse");
+        assert_eq!(
+            missing_key.validate_paid_tier_policy(),
+            Err(ConfigError::MissingSecret {
+                key: "GEMINI_API_KEY"
+            })
+        );
+
+        let weak_jwt = AppConfig::from_lookup(lookup_from([
+            ("APP_ENV", "production"),
+            ("GEMINI_PAID_TIER", "true"),
+            ("GEMINI_API_KEY", "real-paid-tier-api-key-123456"),
+            ("IP_HASH_SECRET", "prod-ip-secret-with-more-than-32-chars!"),
+        ]))
+        .expect("parse");
+        assert_eq!(
+            weak_jwt.validate_paid_tier_policy(),
+            Err(ConfigError::WeakSecret { key: "JWT_SECRET" })
+        );
+
+        let valid_prod = AppConfig::from_lookup(lookup_from([
+            ("APP_ENV", "production"),
+            ("GEMINI_PAID_TIER", "true"),
+            ("GEMINI_API_KEY", "real-paid-tier-api-key-123456"),
+            ("JWT_SECRET", "prod-jwt-secret-with-more-than-32-chars!!"),
+            ("IP_HASH_SECRET", "prod-ip-secret-with-more-than-32-chars!"),
+        ]))
+        .expect("parse");
+        assert_eq!(valid_prod.validate_paid_tier_policy(), Ok(()));
+    }
 }

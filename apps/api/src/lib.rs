@@ -1,16 +1,24 @@
+pub mod auth;
+pub mod clock;
 pub mod config;
 pub mod db;
 pub mod error;
+pub mod image_prep;
+pub mod llm;
 pub mod migrations;
+pub mod pipeline;
+pub mod quota;
+pub mod rate_limit;
 pub mod routes;
 pub mod state;
 pub mod telemetry;
 
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, Method, header},
     middleware,
-    routing::get,
+    routing::{get, post},
 };
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
@@ -53,6 +61,13 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/healthz", get(routes::health::healthz))
+        .route(
+            "/v1/tobari/filter",
+            post(routes::tobari::post_filter)
+                .layer(DefaultBodyLimit::max(image_prep::MAX_UPLOAD_BYTES)),
+        )
+        .route("/v1/tobari/refine", post(routes::tobari::post_refine))
+        .route("/v1/tobari/quota", get(routes::tobari::get_quota))
         .fallback(routes::not_found)
         .layer(middleware::from_fn(telemetry::zero_retention_request_log))
         .layer(cors)

@@ -12,6 +12,10 @@ use uuid::Uuid;
 const REQUEST_ID_HEADER: &str = "x-request-id";
 const DEFAULT_LOG_FILTER: &str = "tobari_api=info,tower_http=warn";
 
+/// Request-scoped correlation identifier exposed to handlers and response headers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequestId(pub String);
+
 /// Initialize structured JSON logging to stdout with zero-retention defaults.
 pub fn init_tracing() {
     let filter =
@@ -37,8 +41,9 @@ pub fn safe_route_label(matched_path: Option<&MatchedPath>) -> &str {
 /// Logs strictly non-PII operational metadata (`request_id`, `method`, `route`,
 /// `http_status`, `latency_ms`) and never reads headers, queries, raw paths,
 /// request bodies, response bodies, `share_slug`, or email addresses.
-pub async fn zero_retention_request_log(req: Request, next: Next) -> Response {
+pub async fn zero_retention_request_log(mut req: Request, next: Next) -> Response {
     let request_id = extract_or_generate_request_id(req.headers());
+    req.extensions_mut().insert(RequestId(request_id.clone()));
     let method = req.method().as_str().to_owned();
     let route = safe_route_label(req.extensions().get::<MatchedPath>()).to_owned();
 
