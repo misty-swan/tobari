@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TobariRefineResponse",
+  "description": "トーン微調整（POST /v1/tobari/refine、テキストのみ再生成）レスポンススキーマ。",
+  "type": "object",
+  "required": [
+    "text",
+    "note"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "指示された調整を反映し、そのままコピー＆送信できる完成された日本語返信文（300文字以内）"
+    },
+    "note": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "調整のポイント・配慮した点の短い補足（15〜30文字目安、最大60文字）"
+    }
+  }
+}

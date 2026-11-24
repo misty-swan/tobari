@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "TobariReplyStage2Response",
-  "description": "第2段階（gemini-4-hydrogen / フォールバック時 3.5-flash-lite）返信案3パターン生成スキーマ",
+  "description": "第2段階（gemini-4-hydrogen / フォールバック時 gemini-3.5-flash-lite）返信案3パターン生成スキーマ。固定キー構造により重複やラベル不整合を防止し、Rust 側で配列＋日本語ラベル（丁寧/やわらかめ/まずは保留）へ変換する。",
   "type": "object",
   "required": [
     "replies"
@@ -9,47 +9,82 @@
   "additionalProperties": false,
   "properties": {
     "replies": {
-      "type": "array",
-      "minItems": 3,
-      "maxItems": 3,
-      "description": "polite / soft / hold の3パターンの返信案",
-      "items": {
-        "type": "object",
-        "required": [
-          "style",
-          "label",
-          "text",
-          "note"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "style": {
-            "type": "string",
-            "enum": [
-              "polite",
-              "soft",
-              "hold"
-            ]
-          },
-          "label": {
-            "type": "string",
-            "enum": [
-              "丁寧",
-              "やわらかめ",
-              "まずは保留"
-            ]
-          },
-          "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "そのままコピー＆送信できる完成された日本語返信文"
-          },
-          "note": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60,
-            "description": "この表現を選んだ意図・相手への配慮ポイント（15〜30文字目安）"
+      "type": "object",
+      "required": [
+        "polite",
+        "soft",
+        "hold"
+      ],
+      "additionalProperties": false,
+      "description": "polite（丁寧・誠実）/ soft（やわらかめ・自然）/ hold（まずは保留・時間稼ぎ）の3パターン",
+      "properties": {
+        "polite": {
+          "type": "object",
+          "required": [
+            "text",
+            "note"
+          ],
+          "additionalProperties": false,
+          "description": "丁寧・誠実な標準返信案",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "そのままコピー＆送信できる完成された日本語返信文（300文字以内）"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "この表現を選んだ意図・相手への配慮ポイント（15〜30文字目安、最大60文字）"
+            }
+          }
+        },
+        "soft": {
+          "type": "object",
+          "required": [
+            "text",
+            "note"
+          ],
+          "additionalProperties": false,
+          "description": "やわらかめ・自然な返信案",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "そのままコピー＆送信できる完成された日本語返信文（300文字以内）"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "この表現を選んだ意図・相手への配慮ポイント（15〜30文字目安、最大60文字）"
+            }
+          }
+        },
+        "hold": {
+          "type": "object",
+          "required": [
+            "text",
+            "note"
+          ],
+          "additionalProperties": false,
+          "description": "まずは保留・時間稼ぎの返信案",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "そのままコピー＆送信できる完成された日本語返信文（300文字以内）"
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60,
+              "description": "この表現を選んだ意図・相手への配慮ポイント（15〜30文字目安、最大60文字）"
+            }
           }
         }
       }

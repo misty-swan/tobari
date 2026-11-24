@@ -1,11 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "TobariFilterStage1Response",
-  "description": "第1段階（gemini-3.5-flash-lite）濾過・トゲ抜き要約レスポンススキーマ",
+  "description": "第1段階（gemini-3.5-flash-lite）濾過・トゲ抜き要約レスポンススキーマ。UI表示用ラベル（urgency_label）は Rust 側で urgency から決定論的に付与する。",
   "type": "object",
   "required": [
     "urgency",
-    "urgency_label",
     "summary",
     "detected_relationship",
     "comfort_note"
@@ -19,22 +18,13 @@
         "medium",
         "low"
       ],
-      "description": "客観的な緊急度レベル"
-    },
-    "urgency_label": {
-      "type": "string",
-      "enum": [
-        "今すぐ確認",
-        "今日中でOK",
-        "急ぎではない"
-      ],
-      "description": "UI表示用の日本語緊急度ラベル"
+      "description": "客観的な緊急度レベル（high: 今すぐ確認 / medium: 今日中でOK / low: 急ぎではない）"
     },
     "summary": {
       "type": "string",
       "minLength": 1,
       "maxLength": 160,
-      "description": "感情的なトゲを取り除き、事実と依頼内容だけをまとめた1〜2文の静かな要約"
+      "description": "感情的なトゲを取り除き、事実と依頼内容だけをまとめた1〜2文の静かな要約（160文字以内）"
     },
     "detected_relationship": {
       "type": "string",
@@ -53,7 +43,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 80,
-      "description": "ユーザーを急かさず安心させる静かな一言ねぎらい"
+      "description": "ユーザーを急かさず安心させる静かな一言ねぎらい（80文字以内）"
     }
   }
 }

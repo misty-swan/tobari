@@ -1,15 +1,15 @@
 openapi: 3.1.0
 info:
-  title: 帳 - tobari Backend API
+  title: "帳 - tobari Backend API"
   version: 1.0.0
   description: >
     『帳 - tobari』Rust (Axum) バックエンド API 仕様。
-    すべてのメッセージ本文・スクリーンショットはメモリ上で処理され、永続ストレージへ一切保存されない（零残存設計）。
+    すべてのメッセージ本文・スクリーンショット・AI生成結果はメモリ上で処理され、永続ストレージへ一切保存されない（零残存設計）。
 servers:
-  - url: https://api.tobari.app/v1
-    description: Production (Google Cloud Run - asia-northeast1)
-  - url: http://localhost:8080/v1
-    description: Local Development
+  - url: https://api.tobari.app
+    description: "Production (Google Cloud Run - asia-northeast1)"
+  - url: http://localhost:8080
+    description: "Local Development"
 
 components:
   securitySchemes:
@@ -17,50 +17,195 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: "認証済みユーザー用の短期 JWT アクセストークン"
     GuestDeviceId:
       type: apiKey
       in: header
       name: X-Tobari-Device-Id
+      description: "未登録ゲスト識別用のクライアント生成 UUID"
+    WebhookBearerAuth:
+      type: http
+      scheme: bearer
+      description: "RevenueCat Webhook 検証用の共有ベアラートークン"
   schemas:
     ErrorResponse:
       type: object
       required: [code, message]
+      additionalProperties: false
       properties:
         code:
           type: string
-          example: QUOTA_EXCEEDED
+          examples: ["QUOTA_EXCEEDED"]
         message:
           type: string
-          example: 本日の無料濾過回数（3回）に達しました。
+          examples: ["本日の無料濾過回数（3回）に達しました。"]
+
+    HealthResponse:
+      type: object
+      required: [status, db]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        db:
+          type: string
+          enum: [ok]
+
     QuotaResponse:
       type: object
-      required: [tier, daily_limit, used_today, remaining_today, fair_use_active]
+      required:
+        - tier
+        - daily_limit
+        - used_today
+        - remaining_today
+        - trial_hydrogen_remaining
+        - trial_refine_remaining
+        - fair_use_active
+        - reset_at
+      additionalProperties: false
       properties:
         tier:
           type: string
           enum: [guest, free, plus]
         daily_limit:
-          type: integer
-          nullable: true
-          description: 有料プランでは null（実質無制限）
+          type: [integer, "null"]
+          description: "無料枠（1日3回）。有料プランでは null（基本無制限・フェアユース適用）"
         used_today:
           type: integer
+          minimum: 0
         remaining_today:
+          type: [integer, "null"]
+          description: "有料プランでは null"
+        trial_hydrogen_remaining:
           type: integer
-          nullable: true
+          minimum: 0
+          maximum: 3
+          description: "初回登録無料ユーザー向け『極』濾過のお試し残り回数（ゲスト時は 0）"
+        trial_refine_remaining:
+          type: integer
+          minimum: 0
+          maximum: 3
+          description: "初回登録無料ユーザー向けトーン微調整のお試し残り回数（ゲスト時は 0）"
         fair_use_active:
           type: boolean
-          description: フェアユース超過により自動的に軽量モデルへ切替中かどうか
+          description: "有料プランでフェアユース上限超過により自動的に軽量モデルへ切替中かどうか"
+        reset_at:
+          type: string
+          format: date-time
+          description: "次回日次リセット時刻（JST 0:00 の ISO-8601 UTC 表記）"
+
+    SseMetaEvent:
+      type: object
+      required:
+        - request_id
+        - tier
+        - remaining_today
+        - trial_hydrogen_remaining
+        - fair_use_active
+      additionalProperties: false
+      properties:
+        request_id:
+          type: string
+          examples: ["req_01JXYZ0000000000000000"]
+        tier:
+          type: string
+          enum: [guest, free, plus]
+        remaining_today:
+          type: [integer, "null"]
+          description: "今回の成功見込み反映前の残枠ではなく、リクエスト受付時点の基準値（有料時は null）"
+        trial_hydrogen_remaining:
+          type: integer
+          minimum: 0
+          maximum: 3
+        fair_use_active:
+          type: boolean
+
+    SseFilterResultEvent:
+      type: object
+      required:
+        - urgency
+        - urgency_label
+        - summary
+        - detected_relationship
+        - comfort_note
+      additionalProperties: false
+      properties:
+        urgency:
+          type: string
+          enum: [high, medium, low]
+        urgency_label:
+          type: string
+          enum: ["今すぐ確認", "今日中でOK", "急ぎではない"]
+          description: "Rust 側で urgency から決定論的に付与される日本語ラベル"
+        summary:
+          type: string
+        detected_relationship:
+          type: string
+          enum: [boss, colleague, client, friend, family, acquaintance, unknown]
+        comfort_note:
+          type: string
+
+    ReplyOption:
+      type: object
+      required: [style, label, text, note]
+      additionalProperties: false
+      properties:
+        style:
+          type: string
+          enum: [polite, soft, hold]
+        label:
+          type: string
+          enum: ["丁寧", "やわらかめ", "まずは保留"]
+          description: "Rust 側で style から決定論的に付与される日本語ラベル"
+        text:
+          type: string
+        note:
+          type: string
+
+    SseReplyResultEvent:
+      type: object
+      required: [model_tier, fallback, replies]
+      additionalProperties: false
+      properties:
+        model_tier:
+          type: string
+          enum: [hydrogen, flash_lite]
+        fallback:
+          type: boolean
+        replies:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items:
+            $ref: "#/components/schemas/ReplyOption"
+
+    SseDoneEvent:
+      type: object
+      required: [status, zero_retention_verified]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        zero_retention_verified:
+          type: boolean
+
     RefineRequest:
       type: object
       required: [summary, current_reply, adjustment]
+      additionalProperties: false
       properties:
         summary:
           type: string
+          minLength: 1
           maxLength: 200
+          description: "第1段階で生成された客観的要点テキスト"
         current_reply:
           type: string
+          minLength: 1
           maxLength: 350
+          description: "微調整元の返信案テキスト"
         relationship:
           type: string
           enum: [boss, colleague, client, friend, family, acquaintance, unknown]
@@ -68,9 +213,60 @@ components:
         adjustment:
           type: string
           enum: [shorter, softer_decline, more_polite, no_emoji, buy_more_time]
+
+    RefineResponse:
+      type: object
+      required: [text, note, model_tier, fallback, zero_retention_verified]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+        note:
+          type: string
+        model_tier:
+          type: string
+          enum: [hydrogen, flash_lite]
+        fallback:
+          type: boolean
+        zero_retention_verified:
+          type: boolean
+
     TobariStatusPayload:
       type: object
       required: [curtain_state, battery_level, preset_message_code]
+      additionalProperties: false
+      properties:
+        curtain_state:
+          type: string
+          enum: [open, lowered]
+        battery_level:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: "1: 新月（休息が必要）〜 5: 満月（余裕あり）"
+        preset_message_code:
+          type: string
+          enum: [resting, quiet_night, focusing, recharging, available]
+        expected_return_at:
+          type: [string, "null"]
+          format: date-time
+        is_sharing_enabled:
+          type: boolean
+          default: false
+
+    MyStatusResponse:
+      type: object
+      required:
+        - curtain_state
+        - battery_level
+        - preset_message_code
+        - expected_return_at
+        - share_slug
+        - is_sharing_enabled
+        - follower_count
+        - max_followers
+        - updated_at
+      additionalProperties: false
       properties:
         curtain_state:
           type: string
@@ -83,47 +279,289 @@ components:
           type: string
           enum: [resting, quiet_night, focusing, recharging, available]
         expected_return_at:
-          type: string
+          type: [string, "null"]
           format: date-time
-          nullable: true
+        share_slug:
+          type: string
         is_sharing_enabled:
           type: boolean
+        follower_count:
+          type: integer
+          minimum: 0
+        max_followers:
+          type: integer
+          minimum: 1
+          description: "無料プラン: 1 / 有料プラン: 5"
+        updated_at:
+          type: string
+          format: date-time
+
+    RotateLinkResponse:
+      type: object
+      required: [share_slug, revoked_follower_count, updated_at]
+      additionalProperties: false
+      properties:
+        share_slug:
+          type: string
+        revoked_follower_count:
+          type: integer
+          minimum: 0
+          description: "リンク再発行に伴い静かに接続解除された登録フォロワー件数"
+        updated_at:
+          type: string
+          format: date-time
+
     PublicStatusResponse:
       type: object
-      required: [display_name, curtain_state, battery_level, preset_message_code, updated_at]
+      required:
+        - display_name
+        - curtain_state
+        - battery_level
+        - preset_message_code
+        - expected_return_at
+        - updated_at
+      additionalProperties: false
       properties:
         display_name:
-          type: string
+          type: [string, "null"]
         curtain_state:
           type: string
           enum: [open, lowered]
         battery_level:
           type: integer
+          minimum: 1
+          maximum: 5
         preset_message_code:
           type: string
+          enum: [resting, quiet_night, focusing, recharging, available]
         expected_return_at:
-          type: string
+          type: [string, "null"]
           format: date-time
-          nullable: true
         updated_at:
           type: string
           format: date-time
 
+    FollowingStatusItem:
+      type: object
+      required:
+        - id
+        - nickname
+        - display_name
+        - curtain_state
+        - battery_level
+        - preset_message_code
+        - expected_return_at
+        - updated_at
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: "status_followers.id (UUIDv7)"
+        nickname:
+          type: string
+        display_name:
+          type: [string, "null"]
+        curtain_state:
+          type: string
+          enum: [open, lowered]
+        battery_level:
+          type: integer
+          minimum: 1
+          maximum: 5
+        preset_message_code:
+          type: string
+          enum: [resting, quiet_night, focusing, recharging, available]
+        expected_return_at:
+          type: [string, "null"]
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    FollowingListResponse:
+      type: object
+      required: [items, max_following]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FollowingStatusItem"
+        max_following:
+          type: integer
+          minimum: 1
+          description: "無料プラン: 1 / 有料プラン: 5"
+
+    CreateFollowingRequest:
+      type: object
+      required: [share_slug, nickname]
+      additionalProperties: false
+      properties:
+        share_slug:
+          type: string
+          minLength: 16
+          maxLength: 64
+        nickname:
+          type: string
+          minLength: 1
+          maxLength: 30
+
+    MagicLinkRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+
+    AuthSessionRequest:
+      type: object
+      required: [provider, token]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [apple, google, email, passkey]
+        token:
+          type: string
+          minLength: 1
+          description: "Apple/Google ID トークン、Magic Link ワンタイムトークン、または Passkey 検証アサーション"
+        authorization_code:
+          type: [string, "null"]
+          description: "Sign in with Apple のサーバー側 refresh_token 取得用（アカウント削除時の /auth/revoke 失効に使用）"
+        display_name:
+          type: [string, "null"]
+          maxLength: 30
+          description: "初回登録時の任意表示名"
+
+    AuthUserSummary:
+      type: object
+      required:
+        - id
+        - auth_provider
+        - display_name
+        - plan_tier
+        - trial_hydrogen_remaining
+        - trial_refine_remaining
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        auth_provider:
+          type: string
+          enum: [apple, google, email, passkey]
+        display_name:
+          type: [string, "null"]
+        plan_tier:
+          type: string
+          enum: [free, plus]
+        trial_hydrogen_remaining:
+          type: integer
+          minimum: 0
+          maximum: 3
+        trial_refine_remaining:
+          type: integer
+          minimum: 0
+          maximum: 3
+
+    AuthSessionResponse:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in, user]
+      additionalProperties: false
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        token_type:
+          type: string
+          enum: [Bearer]
+        expires_in:
+          type: integer
+          description: "アクセストークン有効秒数"
+        user:
+          $ref: "#/components/schemas/AuthUserSummary"
+
+    RefreshTokenRequest:
+      type: object
+      required: [refresh_token]
+      additionalProperties: false
+      properties:
+        refresh_token:
+          type: string
+          minLength: 1
+
+    CheckoutRequest:
+      type: object
+      required: [plan_interval, success_url, cancel_url]
+      additionalProperties: false
+      properties:
+        plan_interval:
+          type: string
+          enum: [monthly, yearly]
+        success_url:
+          type: string
+          format: uri
+        cancel_url:
+          type: string
+          format: uri
+
+    CheckoutResponse:
+      type: object
+      required: [checkout_url]
+      additionalProperties: false
+      properties:
+        checkout_url:
+          type: string
+          format: uri
+
+    BillingPortalRequest:
+      type: object
+      required: [return_url]
+      additionalProperties: false
+      properties:
+        return_url:
+          type: string
+          format: uri
+
+    BillingPortalResponse:
+      type: object
+      required: [portal_url]
+      additionalProperties: false
+      properties:
+        portal_url:
+          type: string
+          format: uri
+
 paths:
   /healthz:
     get:
-      summary: ヘルスチェック
+      summary: "ヘルスチェック"
+      description: "Cloud Run 用の生存確認および Turso (libSQL) 接続確認。"
       responses:
-        '200':
-          description: OK
+        "200":
+          description: "正常稼働"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: "DB 接続異常"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /tobari/filter:
+  /v1/tobari/filter:
     post:
-      summary: AI 濾過 ＆ 返信案生成（2段階 SSE ストリーミング）
+      summary: "AI 濾過 ＆ 返信案生成（2段階 SSE ストリーミング）"
       description: >
-        スクリーンショット画像またはテキストを受け取り、SSE 形式で
-        meta -> filter_result -> reply_result -> done イベントを配信する。
-        画像はメモリ上でリサイズ後、応答完了時に即破棄される。
+        スクリーンショット画像（image）またはメッセージ本文（text）を受け取り、
+        SSE 形式で meta -> filter_result -> reply_result -> done イベントを配信する。
+        image と text は少なくともどちらか一方の指定が必須。
+        画像はメモリ上でリサイズ（長辺最大 1280px・JPEG 品質 82%・EXIF 削除）後、応答完了またはクライアント切断時に即破棄される。
       security:
         - BearerAuth: []
         - GuestDeviceId: []
@@ -136,12 +574,13 @@ paths:
               properties:
                 image:
                   type: string
-                  format: binary
-                  description: スクリーンショット画像（最大 10MB、PNG/JPEG/WebP）
+                  contentMediaType: application/octet-stream
+                  description: "スクリーンショット画像（最大 10MB、PNG/JPEG/WebP）"
                 text:
                   type: string
+                  minLength: 1
                   maxLength: 4000
-                  description: 直接貼り付けたメッセージ本文（image と排他または併用）
+                  description: "直接貼り付けたメッセージ本文（image と併用または単独指定）"
                 relationship:
                   type: string
                   enum: [auto, boss, colleague, client, friend, family, acquaintance]
@@ -150,23 +589,53 @@ paths:
                   type: string
                   enum: [normal, decline, hold]
                   default: normal
+            encoding:
+              image:
+                contentType: "image/png, image/jpeg, image/webp"
       responses:
-        '200':
-          description: SSE ストリーム（event: meta / filter_result / reply_result / done）
+        "200":
+          description: "SSE ストリーム（event: meta / filter_result / reply_result / done / error）"
           content:
             text/event-stream:
               schema:
                 type: string
-        '429':
-          description: 利用回数上限またはレートリミット超過
+        "400":
+          description: "入力不足、非対応フォーマット、不正なデバイスID"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "認証情報・デバイスID欠如または無効トークン"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: "アップロードサイズ上限（10MB）超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "日次利用回数上限（QUOTA_EXCEEDED）またはバースト制限超過（RATE_LIMITED）"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: "ストリーム確立前の AI 基盤エラー"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /tobari/refine:
+  /v1/tobari/refine:
     post:
-      summary: 有料プラン限定・返信案トーン微調整（テキストのみ再生成）
+      summary: "返信案トーン微調整（テキストのみ再生成）"
+      description: >
+        有料プラン（plus）ユーザー、または初回登録お試し残数（trial_refine_remaining > 0）を持つ無料ユーザーが利用可能。
+        画像は再送せず、第1段階の要約テキスト・選択中返信案・調整指示のみを送信して省コストで再生成する。
       security:
         - BearerAuth: []
       requestBody:
@@ -174,53 +643,91 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RefineRequest'
+              $ref: "#/components/schemas/RefineRequest"
       responses:
-        '200':
-          description: 微調整後の返信案
+        "200":
+          description: "微調整後の返信案"
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  text:
-                    type: string
-                  note:
-                    type: string
-                  model_tier:
-                    type: string
-                    enum: [hydrogen, flash_lite]
-        '403':
-          description: 有料プラン限定機能
+                $ref: "#/components/schemas/RefineResponse"
+        "400":
+          description: "リクエスト不正"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "有料プラン限定機能（お試し残数なし）"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "短時間バースト制限超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: "上流 AI 応答失敗"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /tobari/quota:
+  /v1/tobari/quota:
     get:
-      summary: 本日の残り利用回数とプラン状態を取得
+      summary: "本日の残り利用回数とプラン状態を取得"
       security:
         - BearerAuth: []
         - GuestDeviceId: []
       responses:
-        '200':
-          description: 利用上限情報
+        "200":
+          description: "利用上限・お試し残数・フェアユース情報"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/QuotaResponse'
+                $ref: "#/components/schemas/QuotaResponse"
+        "401":
+          description: "認証情報・デバイスID欠如または無効トークン"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "短時間バースト制限超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /status/me:
+  /v1/status/me:
     get:
-      summary: 自身の帳状態・共有リンク情報を取得
+      summary: "自身の帳状態・共有リンク情報を取得"
       security:
         - BearerAuth: []
       responses:
-        '200':
-          description: 自身のステータス
+        "200":
+          description: "自身のステータス"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyStatusResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     put:
-      summary: 帳を下ろす／上げる・バッテリー水準・共有設定を更新
+      summary: "帳を下ろす／上げる・バッテリー水準・共有設定を更新"
       security:
         - BearerAuth: []
       requestBody:
@@ -228,44 +735,448 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TobariStatusPayload'
+              $ref: "#/components/schemas/TobariStatusPayload"
       responses:
-        '200':
-          description: 更新完了
+        "200":
+          description: "更新後のステータス"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyStatusResponse"
+        "400":
+          description: "リクエスト不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /status/me/rotate-link:
+  /v1/status/me/rotate-link:
     post:
-      summary: 共有リンク（share_slug）を再発行して旧リンクを失効させる
+      summary: "共有リンク（share_slug）を再発行して旧リンクと既存フォロワーを静かに失効させる"
+      description: >
+        単一トランザクション内で share_slug を新規発行し、同時に既存の status_followers（target_user_id = 自分）をすべて削除する。
+        これにより、公開 URL 閲覧者とアプリ／ウィジェット登録済みの相手双方から、通知なしで静かに接続を切ることができる。
       security:
         - BearerAuth: []
       responses:
-        '200':
-          description: 新しい share_slug を返却
+        "200":
+          description: "新しい share_slug を返却"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateLinkResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /status/public/{share_slug}:
+  /v1/status/public/{share_slug}:
     get:
-      summary: 親しい相手の静養状態を閲覧（PWA共有ページ＆ウィジェット用）
+      summary: "親しい相手の静養状態を閲覧（PWA共有ページ＆単発閲覧用）"
       parameters:
         - name: share_slug
           in: path
           required: true
           schema:
             type: string
+            minLength: 16
+            maxLength: 64
       responses:
-        '200':
-          description: 公開ステータス
+        "200":
+          description: "公開ステータス"
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PublicStatusResponse'
-        '404':
-          description: 共有無効または存在しないリンク
+                $ref: "#/components/schemas/PublicStatusResponse"
+        "404":
+          description: "共有無効または存在しないリンク"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "短時間バースト制限超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
-  /auth/me:
-    delete:
-      summary: アカウントと全データの即時物理削除
+  /v1/status/following:
+    get:
+      summary: "「結び」に登録している親しい相手の一覧と状態を取得（画面＆ウィジェット用）"
       security:
         - BearerAuth: []
       responses:
-        '204':
-          description: 削除完了
+        "200":
+          description: "登録済み相手のステータス一覧"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowingListResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      summary: "共有リンク（share_slug）を用いて親しい相手を「結び」へ登録"
+      description: "登録上限は無料プラン 1 名、有料プラン（plus）最大 5 名。対象側の現在登録フォロワー数も対象プランの上限（1名/5名）以内である必要がある。"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFollowingRequest"
+      responses:
+        "201":
+          description: "登録完了"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowingStatusItem"
+        "400":
+          description: "リクエスト不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "登録上限（無料1名／有料5名）または対象側の受け入れ上限到達"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "共有無効または存在しない share_slug"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "自分自身の登録または既に登録済みの相手"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/status/following/{id}:
+    delete:
+      summary: "「結び」に登録している相手のフォローを静かに解除"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: "解除完了"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "対象レコードが存在しない"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/magic-link:
+    post:
+      summary: "Magic Link 認証メールを送信（Web / PWA 向け）"
+      description: "メールアドレスの存在有無を外部に漏洩しない（アカウント列挙防止）ため、形式検証に通れば常に 202 を返却する。"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MagicLinkRequest"
+      responses:
+        "202":
+          description: "送信受付完了"
+        "400":
+          description: "メールアドレス形式不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "短時間バースト制限超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/session:
+    post:
+      summary: "外部認証・Magic Link・Passkey トークン検証とセッション JWT 発行"
+      description: >
+        Apple / Google / Magic Link / Passkey の認証トークンを検証し、セッション JWT とリフレッシュトークンを発行する。
+        初回アカウント登録時は trial_hydrogen_remaining = 3, trial_refine_remaining = 3 が付与される。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSessionRequest"
+      responses:
+        "200":
+          description: "セッション発行成功"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          description: "リクエスト不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "トークン検証失敗・期限切れ・使用済み"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "短時間バースト制限超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/refresh:
+    post:
+      summary: "リフレッシュトークンによるアクセストークン更新（ローテーション）"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshTokenRequest"
+      responses:
+        "200":
+          description: "新しいアクセストークンとリフレッシュトークンを発行"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "400":
+          description: "リクエスト不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "リフレッシュトークン無効または期限切れ・失効済み"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: "短時間バースト制限超過"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/logout:
+    post:
+      summary: "現在セッションのサインアウト（リフレッシュトークン失効）"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshTokenRequest"
+      responses:
+        "204":
+          description: "サインアウト完了"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/me:
+    delete:
+      summary: "アカウントと全データの即時物理削除"
+      description: >
+        App Store ガイドライン 5.1.1(v) および Google Play データ削除要件準拠。
+        Sign in with Apple ユーザーの場合は保存済み暗号化トークンを用いて Apple REST API (/auth/revoke) を呼び出しトークンを失効させたうえで、
+        users および関連レコード（subscriptions / refresh_tokens / tobari_statuses / status_followers / usage_quotas）を即時物理削除する。
+      security:
+        - BearerAuth: []
+      responses:
+        "204":
+          description: "削除完了"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: "外部認証トークン失効呼び出し失敗"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/billing/checkout:
+    post:
+      summary: "PWA（Web）ユーザー向け Stripe Checkout セッション生成"
+      description: "Web / PWA クライアント専用。iOS / Android ネイティブアプリ内では使用しない。"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutRequest"
+      responses:
+        "200":
+          description: "Checkout URL 生成成功"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutResponse"
+        "400":
+          description: "リクエスト不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: "すでに有効なサブスクリプションを保有している"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/billing/portal:
+    post:
+      summary: "PWA（Web）ユーザー向け Stripe Customer Portal URL 生成（プラン変更・解約）"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BillingPortalRequest"
+      responses:
+        "200":
+          description: "ポータル URL 生成成功"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingPortalResponse"
+        "400":
+          description: "リクエスト不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "未認証"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: "Web Stripe 課金レコードが存在しない"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/webhooks/stripe:
+    post:
+      summary: "Stripe Webhook 受信（署名検証＋冪等処理）"
+      description: >
+        Stripe-Signature ヘッダを HMAC-SHA256 で検証し、webhook_events テーブルで冪等性を保証したうえで
+        subscriptions を更新し、全契約状態から users.plan_tier を再計算する。
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: "処理完了（重複イベント含む）"
+        "400":
+          description: "署名検証失敗またはペイロード不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/webhooks/revenuecat:
+    post:
+      summary: "RevenueCat Webhook 受信（iOS / Android 課金状態同期）"
+      description: >
+        Authorization Bearer ヘッダを定数時間比較（subtle）で検証し、webhook_events テーブルで冪等性を保証したうえで
+        subscriptions を更新し、全契約状態から users.plan_tier を再計算する。
+      security:
+        - WebhookBearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: "処理完了（重複イベント含む）"
+        "400":
+          description: "ペイロード不正"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: "認証ヘッダ検証失敗"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
