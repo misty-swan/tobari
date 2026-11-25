@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-25
-* **現在フェーズ**: Phase 1 — **Week 6.5 (M6.5) UX・ビジュアル磨き込み完了**（外部手続き・AI Studio クレジット補充・GitHub Actions 本番シークレット設定後に一般公開） ／ 次：公開作業 → Phase 2 Week 7 (M7)
+* **現在フェーズ**: Phase 1 — **PWA 無料先行公開完了（`https://tobari-app.com` 本番稼働中）** ／ 次：実機確認・問い合わせメール転送・Stripe 本番開通 → Phase 2 Week 7 (M7)
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -16,7 +16,7 @@
 | | **M3**: UX コア ＆ 濾過画面 | Week 3 | **完了** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル（実機確認は残課題） |
 | | **M4**: 認証・共有・お暇タイマー | Week 4 | **完了** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
 | | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **完了** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
-| | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **監査・最適化完了（外部手続き後に一般公開）** | 零残存セキュリティ監査、Lighthouse 100 達成、Docker / Cloud Run / Pages デプロイ基盤構築 |
+| | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **完了（無料先行公開）** | `https://tobari-app.com` 本番稼働、Cloud Run ＋ Cloudflare Pages CI/CD 確立、零残存セキュリティ監査、Lighthouse 100 |
 | | **M6.5**: UX・ビジュアル磨き込み（公開前改善） | Week 6.5 | **完了** | 降りる帳のデザイン刷新（質感・光影・所作演出・導入第 3 幕統一）、初回〜各タブの使い方導線・サンプル体験改善 |
 | **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
 | | **M8**: 共有拡張 ＆ ウィジェット | Week 8 | 未着手 | Share Extension / Intent、WidgetKit / Glance、Play クローズドテスト開始 |
@@ -120,16 +120,21 @@
     * `/`（導入・ホーム）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、TBT **0 ms**、CLS **0.0015**（実測 FCP **58 ms**、4G シミュレーション FCP **754〜1380 ms** — Web フォント読込タイミング依存）
     * `/filter`（濾過）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 753 ms**、LCP **753 ms**、TBT **0 ms**、CLS **0.0015**
 
+* [x] **PWA 無料先行公開リリース実績（2026-11-25）**：
+  * 先行公開向け UI / CI 調整：`AuthModal.tsx`（`VITE_WEB_OAUTH_ENABLED` 制御により初期公開時は Magic Link 専用表示へ整理）、`billingData.ts` / `PlusBottomSheet.tsx`（`VITE_WEB_BILLING_ENABLED=false` で未設定 Stripe 呼び出しを抑止し「現在準備中」案内を表示）、`apps/api/src/lib.rs`（Cloud Run GFE の `/healthz` 予約 404 回避のため `/health` エイリアス追加）、`.github/workflows/deploy.yml`（Cloudflare Pages プロジェクト自動作成と `npx --yes wrangler@4` 直接デプロイへ更新）。
+  * AI Studio クレジット補充後の実 Gemini Paid Tier 疎通検証：リリースバイナリにて `startup_gemini_verify_succeeded` 確認後、実推論 `POST /v1/tobari/filter` が HTTP 200（`gemini-3.5-flash-lite`・零残存ログ漏洩ゼロ）で完走することを確認。
+  * 本番公開＆E2E 疎通確認（GitHub Actions `Deploy` 全ジョブ成功）：`https://tobari-app.com`（HTTP 200・`/manifest.webmanifest`・`/sw.js`・`/legal/tokushoho`・`VITE_LEGAL_*` 6 項目反映）、Cloud Run `tobari-api`（`/health` `{"status":"ok","db":"ok"}`・`/v1/tobari/quota` CORS 許可応答）、Cloud Scheduler 毎日 00:15 JST クリーンアップジョブ稼働。
+
 ### Phase 1 Go / No-Go チェックリスト（ロードマップ第 6 節）
 
 | 判定項目 | 状態 | 根拠・補足 |
 |---|---|---|
-| ゲスト初回起動から登録なしで「3幕演出 → 帳を下ろす → AI 濾過 → コピー」が完結する | **コード＆結合確認済み**（実機タッチ確認は Open Item #5） | Week 3/4/5 UI・SSE 結合、Week 6 8.9MB リリースバイナリ E2E 確認済み |
+| ゲスト初回起動から登録なしで「3幕演出 → 帳を下ろす → AI 濾過 → コピー」が完結する | **本番公開済み**（実機タッチ確認は Open Item #1） | Week 3/4/5 UI・SSE 結合、本番 Cloud Run ＋ `https://tobari-app.com` 疎通確認済み |
 | サーバー `/tmp` 非書込・ログ無記録・Gemini Paid Tier 強制・`URL.revokeObjectURL` ＆ `cache.delete()` が検証済み | **完了** | `zero_retention_audit_tests.rs`、リリースバイナリ実行監査、`releaseAudit.test.ts`・`shareTarget.test.ts` 全件パス |
-| Stripe Checkout / Portal / Webhook 冪等性、およびフェアユース（日 50 / 月 500 合算）サイレント切替がテスト済み | **ロジック検証済み**（Stripe 本番／実決済疎通は Open Item #4） | `billing_and_cleanup_tests.rs` 全 5 テスト合格 |
-| Lighthouse Performance 95+、FCP 1.2 秒以内（4G 相当）、ウォーム SSE 第 1 段階 1.5 秒以内 | **Lighthouse 達成 / 実上流 SSE はクレジット補充待ち** | Lighthouse 100 / FCP 755ms 達成。リリース API 内パイプライン 3〜47ms。実 Gemini 推論は HTTP 402（クレジット補充後に再計測） |
-| 利用規約・プライバシーポリシー・特商法表記・アカウント削除導線が公開されている | **ページ実装・監査完了（公開前実値入力待ち）** | `/legal/*` 4 ページ実装済み、`legalData.ts` 環境変数対応済み（Open Item #2） |
-| 降りる帳のデザイン品質と利用導線の分かりやすさ（M6.5） | **実装・実ブラウザ明暗／Lighthouse 検証完了**（ユーザー最終確認は公開前チェック） | `CurtainVeilSurface` 刷新、初回〜各タブ導線＆1タップサンプル実装、明暗 `axe-core` 違反 0、Lighthouse 100 / FCP 754 ms |
+| Stripe Checkout / Portal / Webhook 冪等性、およびフェアユース（日 50 / 月 500 合算）サイレント切替がテスト済み | **ロジック検証済み（無料先行公開のため本番課金は Open Item #3）** | `billing_and_cleanup_tests.rs` 全 5 テスト合格。本番は `VITE_WEB_BILLING_ENABLED=false` で安全に準備中表示 |
+| Lighthouse Performance 95+、FCP 1.2 秒以内（4G 相当）、ウォーム SSE 第 1 段階 1.5 秒以内 | **Lighthouse 達成 / 実 Gemini 推論疎通完了** | Lighthouse 100 / FCP 755ms 達成。実 Paid Tier API 推論 HTTP 200 確認済み（ゲスト統合モード初回約 2.0 秒、有料 2 段階 SSE の実機計測は Open Item #1） |
+| 利用規約・プライバシーポリシー・特商法表記・アカウント削除導線が公開されている | **公開済み** | `/legal/*` 4 ページ公開、`VITE_LEGAL_*` 6 項目の本番バンドル反映を確認済み |
+| 降りる帳のデザイン品質と利用導線の分かりやすさ（M6.5） | **本番公開済み**（実機最終確認は Open Item #1） | `CurtainVeilSurface` 刷新、初回〜各タブ導線＆1 タップサンプル実装、明暗 `axe-core` 違反 0、Lighthouse 100 |
 
 ---
 
@@ -137,30 +142,31 @@
 
 | 項目 | 状態 | 構築済みリソース / メモ |
 |---|---|---|
-| **Google Cloud ＆ Gemini API Paid Tier** | **要クレジット補充** | `tobari-dev-misty`（dev）／ `tobari-prod-misty`（prod）を作成し請求紐付け済み。`run` / `artifactregistry` / `generativelanguage` / `secretmanager` / `apikeys` / `iamcredentials` API 有効化、`asia-northeast1/tobari` Artifact Registry 作成済み。Paid Tier キーで `/v1beta/models` 疎通・起動時検証は成功したが、`:generateContent` 実行時に **HTTP 402 `RESOURCE_EXHAUSTED`（AI Studio プリペイドクレジット残高不足）** を確認。Secret Manager へ `GEMINI_API_KEY`・`TURSO_DATABASE_URL`・`TURSO_AUTH_TOKEN` 格納済み。 |
-| **Turso (libSQL / Tokyo `aws-ap-northeast-1`)** | **完了** | `default` グループに `tobari-dev` / `tobari-prod` を作成し、`001_initial_schema.sql` を適用・全 9 テーブル＆冪等性確認済み。 |
-| **法務ページ作成** | **実装完了・公開前入力待ち** | 利用規約・プライバシーポリシー・特商法表記・アカウント削除案内を実装済み（`VITE_LEGAL_*` 経由での公開時入力にも対応）。 |
-| **独自ドメイン ＆ Cloudflare Pages** | **公開待ち** | `.github/workflows/deploy.yml`・`public/_headers`・`public/_redirects`・`public/robots.txt` は準備完了。ドメイン取得・Pages プロジェクト作成・GitHub Variables/Secrets 設定後に展開。 |
-| **Magic Link メール配信基盤（推奨: Resend）** | **保留** | 送信ドメイン確定後にアカウント設定・SPF / DKIM / DMARC 認証を実施予定。 |
-| **Stripe 本番アカウント審査 ＆ 商品登録** | **未着手** | 手動の本人確認・口座登録後、月額 580 円・年額 4,800 円の商品／価格と Webhook を設定。 |
-| **Apple Developer Program** | **未着手** | 手動登録・本人確認（年額 12,980 円 / \$99）。 |
-| **Google Play Console** | **未着手** | 手動登録（初回 \$25 買い切り）。個人アカウント要件（テスター 12 名以上・14 日間連続クローズドテスト）のため Week 8 末〜Week 9 初頭までに配信開始が必要。 |
+| **Google Cloud ＆ Gemini API Paid Tier** | **完了** | `tobari-dev-misty`（dev）／ `tobari-prod-misty`（prod）に請求紐付け済み。AI Studio プリペイドクレジット補充・Paid Tier 実推論確認済み。WIF（GitHub OIDC）・デプロイ SA・Artifact Registry・Cloud Run (`asia-northeast1` `tobari-api`)・Secret Manager 7 種・Cloud Scheduler (`tobari-daily-cleanup` 毎日 00:15 JST) 構築完了。 |
+| **Turso (libSQL / Tokyo `aws-ap-northeast-1`)** | **完了** | `default` グループに `tobari-dev` / `tobari-prod` を作成し `001_initial_schema.sql` 適用済み。本番 Cloud Run `/health` にて `db: ok` 確認済み。 |
+| **法務ページ作成** | **公開済み** | `/legal/terms`, `/legal/privacy`, `/legal/tokushoho`, `/legal/account-deletion` を公開し、`VITE_LEGAL_*` 6 項目を本番適用済み。 |
+| **独自ドメイン ＆ Cloudflare Pages** | **完了（フロント公開済み・API は Cloud Run 公式 URL 利用中）** | `tobari-app.com` を Cloudflare Registrar で取得し、Pages プロジェクト `tobari-web` とカスタムドメイン紐付け・HTTPS 公開完了（API 接続先は暫定で Cloud Run 公式 URL を使用）。 |
+| **Magic Link メール配信基盤（Resend）** | **完了** | `tobari-app.com`（Tokyo `ap-northeast-1`）ドメイン認証・API キー発行・GCP Secret Manager (`RESEND_API_KEY`) 登録完了。 |
+| **Stripe 本番アカウント審査 ＆ 商品登録** | **未着手（無料先行公開後に開通予定）** | 本人確認・口座登録後、月額 580 円・年額 4,800 円の商品／価格とカスタマーポータル・Webhook を設定。 |
+| **Apple Developer Program** | **未着手（Phase 2 向け）** | 手動登録・本人確認（年額 12,980 円 / \$99）。 |
+| **Google Play Console** | **未着手（Phase 2 向け）** | 手動登録（初回 \$25 買い切り）。個人アカウント要件（テスター 12 名以上・14 日間連続クローズドテスト）のため Week 8 末〜Week 9 初頭までに配信開始が必要。 |
 
 ---
 
-## 9. 公開前・既知の未解決事項（Open Items）
+## 9. 公開後の残タスク・未解決事項（Open Items）
 
-1. **AI Studio プリペイドクレジット補充 ＆ 実上流 SSE 1.5 秒計測**：Google AI Studio (`https://ai.studio/projects`) で対象プロジェクトのプリペイドクレジットを補充し、Paid Tier 実 API への `:generateContent` 疎通とウォーム SSE 第 1 段階 1.5 秒以内の最終実測を完了する（現在 HTTP 402 `RESOURCE_EXHAUSTED`）。
-2. **特商法・問い合わせ先プレースホルダー入力**：公開前に GitHub Actions Variables (`VITE_LEGAL_*`) または `apps/web/src/pages/legal/legalData.ts` へ `operatorName`, `representativeName`, `address`, `phone`, `contactEmail` の実値を設定する。
-3. **本番 Secret Manager ＆ Cloud Scheduler 投入**：`infra/setup-cloud-scheduler.sh` を実行し、`JWT_SECRET`・`IP_HASH_SECRET`・`CLEANUP_BEARER_TOKEN` および毎日 00:15 JST の定期クリーンアップジョブを作成、あわせて GitHub Secrets（WIF / Cloudflare API トークン）を設定して初回の本番デプロイを実施する。
-4. **Stripe 本番／テストアカウント設定**：Stripe 本人確認・月額 580 円／年額 4,800 円の商品／価格 ID 作成・Webhook エンドポイント登録を完了させ実決済を通す。
-5. **実機端末でのタッチ・PWA・ブラウザ疎通確認**：iOS Safari / Android Chrome 実機で、導入スワイプ、クリップボード貼り付け、「お暇タイマー」「結び」「Magic Link」、Android 共有シート（`/share-target` 2 タップ起動・Cache Storage 残存ゼロ）、iOS スタンドアロン PWA 安全領域、機内モードオフライン動作を確認する。
-6. **外部 OAuth / メール配信の本番設定**：独自ドメイン確定後に `RESEND_API_KEY`・`APPLE_CLIENT_IDS` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PEM`・`GOOGLE_CLIENT_IDS` を設定し実プロバイダで疎通確認する。
+1. **実機端末（iOS Safari / Android Chrome）での本番体験・PWA・Magic Link 実メール確認**：`https://tobari-app.com` 上で導入 3 幕スワイプ、M6.5 降りる帳の明暗実機目視、クリップボード貼り付け＆実 AI 濾過（有料お試し 2 段階 SSE 含む）、Resend 経由 Magic Link メール受信＆登録、お暇タイマー、結び、Android 共有シート（`/share-target` 2 タップ起動・Cache Storage 残存ゼロ）、iOS スタンドアロン PWA 安全領域、機内モードオフライン動作を確認する。
+2. **問い合わせ窓口メール（`support@tobari-app.com`）の受信転送設定**：Cloudflare Email Routing 等で `support@tobari-app.com` 宛てメールの受信・転送先を設定し、疎通確認を行う。
+3. **Stripe 本番アカウント審査 ＆ 課金開通**：Stripe 本人確認・口座登録、月額 580 円／年額 4,800 円の商品・価格 ID 作成、カスタマーポータル有効化、Webhook（`/v1/webhooks/stripe`）登録を実施し、Secret Manager（`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`）と GitHub Variables（`STRIPE_PRICE_ID_MONTHLY` / `STRIPE_PRICE_ID_YEARLY` / `VITE_WEB_BILLING_ENABLED=true`）を設定して本番課金を有効化する。
+4. **（任意）API カスタムドメイン `api.tobari-app.com` のマッピング切替**：Google Search Console で `tobari-app.com` の所有権確認後、Cloud Run カスタムドメインマッピング＋Cloudflare CNAME 設定を行い、`VITE_API_BASE_URL`・Cloud Scheduler URI・`infra/setup-cloud-scheduler.sh` 対象 URL を `https://api.tobari-app.com` へ切り替える。
+5. **（任意）Web 版 Apple / Google OAuth フロー接続**：PWA 上でソーシャルログインを有効化する場合、Apple / Google Web クライアント設定、`AuthModal.tsx` の Web OAuth フロー接続、`_headers` CSP 調整、`VITE_WEB_OAUTH_ENABLED=true` 設定を行う（Phase 2 ネイティブ版ではネイティブ SDK で実装予定）。
+6. **Phase 2 向けストアアカウント先行登録**：Apple Developer Program および Google Play Console の登録・本人確認を進める。
 
 ---
 
 ## 10. 次のアクション
 
-* [x] **M6.5（UX・ビジュアル磨き込み）**：① 降りる帳のデザイン刷新（和紙・布の質感・光影・縁・所作演出・静養画面レイアウト／導入第 3 幕との統一）、② 初見ユーザー向けに各機能（`濾過` / `帳` / `結び` / `お暇タイマー`）の目的・使い方・最初の一歩が直感的に分かる導線＆ガイド UI 改善
-* [ ] **Phase 1 一般公開作業（外部手続き）**：AI Studio クレジット補充＆実上流 SSE 再計測、ドメイン・Cloudflare Pages・GitHub Actions Variables/Secrets 設定、`infra/setup-cloud-scheduler.sh` 実行、特商法実値設定、Stripe／OAuth 設定、実機 PWA 確認
+* [x] **M6.5（UX・ビジュアル磨き込み）**：① 降りる帳のデザイン刷新、② 初見ユーザー向け導線＆ガイド UI 改善
+* [x] **Phase 1 PWA 無料先行公開（`https://tobari-app.com`）**：独自ドメイン取得、無料先行公開・Magic Link 専用 UI 調整、AI Studio クレジット補充＆実推論確認、Resend 設定、GCP WIF / Cloud Run / Secret Manager / Cloud Scheduler 構築、Cloudflare Pages 公開＆本番 E2E 疎通確認
+* [ ] **公開直後フォローアップ（Open Items #1〜#3）**：スマホ実機 PWA ＆ Magic Link 実メール確認、`support@tobari-app.com` Email Routing 設定、Stripe 本番審査＆課金開通
 * [ ] **Week 7（M7）着手**：Capacitor 基盤（`ios/`, `android/`）、`@capacitor/haptics`、`@capacitor/local-notifications`、Sign in with Apple（4.8 同等配置・`authorization_code` 連携）＋ Google Sign-In ネイティブ認証の実装
