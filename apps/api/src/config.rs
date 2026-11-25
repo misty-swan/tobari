@@ -24,6 +24,8 @@ pub const DEFAULT_APPLE_REVOKE_URL: &str = "https://appleid.apple.com/auth/revok
 pub const DEFAULT_GOOGLE_JWKS_URL: &str = "https://www.googleapis.com/oauth2/v3/certs";
 pub const DEFAULT_RESEND_API_BASE_URL: &str = "https://api.resend.com";
 pub const DEFAULT_MAGIC_LINK_FROM_EMAIL: &str = "帳 - tobari <noreply@tobari.app>";
+pub const DEFAULT_STRIPE_API_BASE_URL: &str = "https://api.stripe.com";
+pub const DEFAULT_STRIPE_WEBHOOK_TOLERANCE_SECS: u64 = 300;
 
 const DEV_DEFAULT_JWT_SECRET: &str = "tobari-dev-only-jwt-secret-replace-in-prod-32b";
 const DEV_DEFAULT_IP_HASH_SECRET: &str = "tobari-dev-only-ip-hash-secret-replace-in-prod";
@@ -155,6 +157,13 @@ pub struct AppConfig {
     pub resend_api_key: Option<Zeroizing<String>>,
     pub resend_api_base_url: String,
     pub magic_link_from_email: String,
+    pub stripe_api_base_url: String,
+    pub stripe_secret_key: Option<Zeroizing<String>>,
+    pub stripe_webhook_secret: Option<Zeroizing<String>>,
+    pub stripe_price_id_monthly: Option<String>,
+    pub stripe_price_id_yearly: Option<String>,
+    pub stripe_webhook_tolerance_secs: u64,
+    pub cleanup_bearer_token: Option<Zeroizing<String>>,
 }
 
 impl fmt::Debug for AppConfig {
@@ -164,6 +173,9 @@ impl fmt::Debug for AppConfig {
         let redacted_enc_key = self.token_encryption_key.as_ref().map(|_| "[REDACTED]");
         let redacted_apple_pem = self.apple_private_key_pem.as_ref().map(|_| "[REDACTED]");
         let redacted_resend_key = self.resend_api_key.as_ref().map(|_| "[REDACTED]");
+        let redacted_stripe_key = self.stripe_secret_key.as_ref().map(|_| "[REDACTED]");
+        let redacted_stripe_wh = self.stripe_webhook_secret.as_ref().map(|_| "[REDACTED]");
+        let redacted_cleanup_tok = self.cleanup_bearer_token.as_ref().map(|_| "[REDACTED]");
         f.debug_struct("AppConfig")
             .field("app_env", &self.app_env)
             .field("host", &self.host)
@@ -203,6 +215,16 @@ impl fmt::Debug for AppConfig {
             .field("resend_api_key", &redacted_resend_key)
             .field("resend_api_base_url", &self.resend_api_base_url)
             .field("magic_link_from_email", &self.magic_link_from_email)
+            .field("stripe_api_base_url", &self.stripe_api_base_url)
+            .field("stripe_secret_key", &redacted_stripe_key)
+            .field("stripe_webhook_secret", &redacted_stripe_wh)
+            .field("stripe_price_id_monthly", &self.stripe_price_id_monthly)
+            .field("stripe_price_id_yearly", &self.stripe_price_id_yearly)
+            .field(
+                "stripe_webhook_tolerance_secs",
+                &self.stripe_webhook_tolerance_secs,
+            )
+            .field("cleanup_bearer_token", &redacted_cleanup_tok)
             .finish()
     }
 }
@@ -363,6 +385,22 @@ impl AppConfig {
         let magic_link_from_email = get("MAGIC_LINK_FROM_EMAIL")
             .unwrap_or_else(|| DEFAULT_MAGIC_LINK_FROM_EMAIL.to_owned());
 
+        let stripe_api_base_url = get("STRIPE_API_BASE_URL")
+            .unwrap_or_else(|| DEFAULT_STRIPE_API_BASE_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("STRIPE_API_BASE_URL", &stripe_api_base_url)?;
+
+        let stripe_secret_key = get("STRIPE_SECRET_KEY").map(Zeroizing::new);
+        let stripe_webhook_secret = get("STRIPE_WEBHOOK_SECRET").map(Zeroizing::new);
+        let stripe_price_id_monthly = get("STRIPE_PRICE_ID_MONTHLY");
+        let stripe_price_id_yearly = get("STRIPE_PRICE_ID_YEARLY");
+        let stripe_webhook_tolerance_secs = match get("STRIPE_WEBHOOK_TOLERANCE_SECS") {
+            Some(raw) => parse_positive_u64("STRIPE_WEBHOOK_TOLERANCE_SECS", &raw)?,
+            None => DEFAULT_STRIPE_WEBHOOK_TOLERANCE_SECS,
+        };
+        let cleanup_bearer_token = get("CLEANUP_BEARER_TOKEN").map(Zeroizing::new);
+
         Ok(Self {
             app_env,
             host,
@@ -399,6 +437,13 @@ impl AppConfig {
             resend_api_key,
             resend_api_base_url,
             magic_link_from_email,
+            stripe_api_base_url,
+            stripe_secret_key,
+            stripe_webhook_secret,
+            stripe_price_id_monthly,
+            stripe_price_id_yearly,
+            stripe_webhook_tolerance_secs,
+            cleanup_bearer_token,
         })
     }
 
@@ -458,6 +503,37 @@ impl AppConfig {
                     key: "TOKEN_ENCRYPTION_KEY",
                 });
             }
+
+            if !self.stripe_api_base_url.starts_with("https://") {
+                return Err(ConfigError::InvalidUrl {
+                    key: "STRIPE_API_BASE_URL",
+                    message: "must use https:// in staging and production",
+                });
+            }
+
+            if let Some(stripe_key) = self.stripe_secret_key.as_deref()
+                && is_placeholder_secret(stripe_key)
+            {
+                return Err(ConfigError::WeakSecret {
+                    key: "STRIPE_SECRET_KEY",
+                });
+            }
+
+            if let Some(wh_secret) = self.stripe_webhook_secret.as_deref()
+                && is_placeholder_secret(wh_secret)
+            {
+                return Err(ConfigError::WeakSecret {
+                    key: "STRIPE_WEBHOOK_SECRET",
+                });
+            }
+
+            if let Some(cleanup_tok) = self.cleanup_bearer_token.as_deref()
+                && (cleanup_tok.len() < 32 || is_placeholder_secret(cleanup_tok))
+            {
+                return Err(ConfigError::WeakSecret {
+                    key: "CLEANUP_BEARER_TOKEN",
+                });
+            }
         } else if !self.gemini_paid_tier && self.gemini_api_key.is_some() {
             tracing::warn!(
                 event = "gemini_paid_tier_disabled_dev_only",
@@ -511,6 +587,13 @@ impl AppConfig {
             resend_api_key: None,
             resend_api_base_url: DEFAULT_RESEND_API_BASE_URL.to_owned(),
             magic_link_from_email: DEFAULT_MAGIC_LINK_FROM_EMAIL.to_owned(),
+            stripe_api_base_url: DEFAULT_STRIPE_API_BASE_URL.to_owned(),
+            stripe_secret_key: None,
+            stripe_webhook_secret: None,
+            stripe_price_id_monthly: None,
+            stripe_price_id_yearly: None,
+            stripe_webhook_tolerance_secs: DEFAULT_STRIPE_WEBHOOK_TOLERANCE_SECS,
+            cleanup_bearer_token: None,
         }
     }
 }
@@ -641,8 +724,18 @@ mod tests {
 
         let mut with_secret = cfg.clone();
         with_secret.gemini_api_key = Some(Zeroizing::new("AIzaSuperSecretKeyValue".to_owned()));
+        with_secret.stripe_secret_key =
+            Some(Zeroizing::new("sk_live_SuperSecretStripe".to_owned()));
+        with_secret.stripe_webhook_secret =
+            Some(Zeroizing::new("whsec_SuperSecretWebhook".to_owned()));
+        with_secret.cleanup_bearer_token = Some(Zeroizing::new(
+            "cleanup-bearer-token-super-secret-32b".to_owned(),
+        ));
         let dbg = format!("{with_secret:?}");
         assert!(!dbg.contains("AIzaSuperSecretKeyValue"));
+        assert!(!dbg.contains("sk_live_SuperSecretStripe"));
+        assert!(!dbg.contains("whsec_SuperSecretWebhook"));
+        assert!(!dbg.contains("cleanup-bearer-token-super-secret-32b"));
         assert!(!dbg.contains(DEV_DEFAULT_JWT_SECRET));
         assert!(!dbg.contains(DEV_DEFAULT_IP_HASH_SECRET));
         assert!(dbg.contains("[REDACTED]"));

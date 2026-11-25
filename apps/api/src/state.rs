@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
+    billing::StripeClient,
     clock::{Clock, SystemClock},
     config::AppConfig,
     db::DbPool,
@@ -24,6 +25,7 @@ pub struct AppState {
     pub clock: Arc<dyn Clock>,
     pub oauth: Arc<OidcClient>,
     pub mailer: Arc<dyn EmailSender>,
+    pub stripe: Arc<StripeClient>,
 }
 
 impl AppState {
@@ -38,6 +40,7 @@ impl AppState {
             Some(sender) => Arc::new(sender),
             None => Arc::new(NoopDevEmailSender),
         };
+        let stripe = Arc::new(StripeClient::new());
         Self {
             db,
             config,
@@ -47,6 +50,7 @@ impl AppState {
             clock,
             oauth,
             mailer,
+            stripe,
         }
     }
 
@@ -71,6 +75,7 @@ impl AppState {
             Some(sender) => Arc::new(sender),
             None => Arc::new(NoopDevEmailSender),
         };
+        let stripe = Arc::new(StripeClient::new());
         Self {
             db,
             config,
@@ -80,6 +85,7 @@ impl AppState {
             clock,
             oauth,
             mailer,
+            stripe,
         }
     }
 

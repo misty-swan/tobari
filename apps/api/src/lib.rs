@@ -1,4 +1,6 @@
 pub mod auth;
+pub mod billing;
+pub mod cleanup;
 pub mod clock;
 pub mod config;
 pub mod crypto;
@@ -96,6 +98,13 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/v1/tobari/refine", post(routes::tobari::post_refine))
         .route("/v1/tobari/quota", get(routes::tobari::get_quota))
+        .route("/v1/billing/checkout", post(routes::billing::post_checkout))
+        .route("/v1/billing/portal", post(routes::billing::post_portal))
+        .route(
+            "/v1/webhooks/stripe",
+            post(routes::billing::post_stripe_webhook).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
+        .route("/internal/cleanup", post(routes::internal::post_cleanup))
         .fallback(routes::not_found)
         .layer(middleware::from_fn(telemetry::zero_retention_request_log))
         .layer(cors)
