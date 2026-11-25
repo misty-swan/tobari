@@ -4,6 +4,7 @@ import {
   formatJstResetTime,
   MAX_FILTER_TEXT_CHARS,
   RELATIONSHIP_CHIPS,
+  SAMPLE_FILTER_SCENARIOS,
   STANCE_OPTIONS,
 } from '../../lib/filterData';
 import { useAppStore } from '../../stores/appStore';
@@ -35,11 +36,15 @@ export function FilterInputSection({
   const stance = useFilterStore((state) => state.stance);
   const quota = useFilterStore((state) => state.quota);
   const quotaStatus = useFilterStore((state) => state.quotaStatus);
+  const isSamplePreview = useFilterStore((state) => state.isSamplePreview);
+  const activeSampleId = useFilterStore((state) => state.activeSampleId);
 
   const setText = useFilterStore((state) => state.setText);
   const setRelationship = useFilterStore((state) => state.setRelationship);
   const setStance = useFilterStore((state) => state.setStance);
   const revokeImageOnly = useFilterStore((state) => state.revokeImageOnly);
+  const loadSampleScenario = useFilterStore((state) => state.loadSampleScenario);
+  const clearSamplePreview = useFilterStore((state) => state.clearSamplePreview);
   const openPlusSheet = useAppStore((state) => state.openPlusSheet);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -75,6 +80,9 @@ export function FilterInputSection({
           <h1 className="mt-1 font-serif text-2xl font-medium tracking-[0.06em]">
             言葉のトゲをそっと漉す
           </h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-tobari-text-secondary">
+            気が重い連絡のスクショや本文を預けると、①緊急度と事実だけの要約、②そのまま使える返信案3つに整えます（登録不要・保存ゼロ）。
+          </p>
         </div>
 
         <div className="rounded-full border border-tobari-border bg-tobari-surface-subtle px-3.5 py-1.5 text-[11px] text-tobari-text-secondary">
@@ -112,6 +120,62 @@ export function FilterInputSection({
           </button>
         </div>
       )}
+
+      {/* 1 -> 2 -> 3 Step Orientation Strip */}
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3 py-2 text-[11px]">
+          <span className="font-medium text-tobari-accent-plus">STEP 1</span>
+          <span className="ml-1.5 text-tobari-text-primary">スクショ貼付 / 本文入力</span>
+        </div>
+        <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3 py-2 text-[11px]">
+          <span className="font-medium text-tobari-accent-plus">STEP 2</span>
+          <span className="ml-1.5 text-tobari-text-primary">相手との関係を選ぶ</span>
+        </div>
+        <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3 py-2 text-[11px]">
+          <span className="font-medium text-tobari-accent-plus">STEP 3</span>
+          <span className="ml-1.5 text-tobari-text-primary">要約と返信案をコピー</span>
+        </div>
+      </div>
+
+      {/* Zero-quota 1-tap sample scenarios */}
+      <div className="mt-3 rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] font-medium text-tobari-text-primary">
+            まずはサンプルで雰囲気を見る（回数消費なし）
+          </p>
+          {isSamplePreview && (
+            <button
+              type="button"
+              disabled={isStreaming}
+              onClick={clearSamplePreview}
+              className="cursor-pointer text-[11px] text-tobari-accent-plus underline underline-offset-4 hover:opacity-85 disabled:opacity-50"
+            >
+              サンプルをクリアして自分の文を入れる
+            </button>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {SAMPLE_FILTER_SCENARIOS.map((scenario) => {
+            const active = isSamplePreview && activeSampleId === scenario.id;
+            return (
+              <button
+                key={scenario.id}
+                type="button"
+                disabled={isStreaming}
+                aria-pressed={active}
+                onClick={() => loadSampleScenario(scenario.id)}
+                className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] transition-colors disabled:opacity-50 ${
+                  active
+                    ? 'border-tobari-accent-plus bg-tobari-chip-active-bg font-medium text-tobari-chip-active-text'
+                    : 'border-tobari-border bg-tobari-surface text-tobari-text-secondary hover:border-tobari-accent-plus hover:text-tobari-text-primary'
+                }`}
+              >
+                {scenario.chipLabel}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Quick Input Actions: Clipboard 1-tap + Image Picker / Dropzone */}
       <div

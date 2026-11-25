@@ -10,6 +10,7 @@ export interface ToastMessage {
 
 const ONBOARDING_STORAGE_KEY = 'tobari:onboarding-completed';
 const AI_CONSENT_STORAGE_KEY = 'tobari:ai-consent-v1';
+const GUIDE_DISMISSED_STORAGE_KEY = 'tobari:guide-dismissed-v1';
 
 let toastSequence = 1;
 
@@ -66,6 +67,8 @@ interface AppState {
   onboardingCompleted: boolean;
   onboardingReplayOpen: boolean;
   aiConsentGranted: boolean;
+  guideDismissed: boolean;
+  pendingSampleScenarioId: string | null;
   toast: ToastMessage | null;
   plusSheet: {
     open: boolean;
@@ -77,6 +80,9 @@ interface AppState {
   closeOnboardingReplay: () => void;
   grantAiConsent: () => void;
   revokeAiConsent: () => void;
+  dismissGuide: () => void;
+  reopenGuide: () => void;
+  setPendingSampleScenarioId: (scenarioId: string | null) => void;
   showToast: (message: string) => void;
   dismissToast: () => void;
   openPlusSheet: (reason: PlusSheetReason) => void;
@@ -91,6 +97,8 @@ export const useAppStore = create<AppState>((set) => ({
   onboardingCompleted: readBooleanFlag(ONBOARDING_STORAGE_KEY),
   onboardingReplayOpen: false,
   aiConsentGranted: readBooleanFlag(AI_CONSENT_STORAGE_KEY),
+  guideDismissed: readBooleanFlag(GUIDE_DISMISSED_STORAGE_KEY),
+  pendingSampleScenarioId: null,
   toast: null,
   plusSheet: {
     open: false,
@@ -111,6 +119,15 @@ export const useAppStore = create<AppState>((set) => ({
     writeBooleanFlag(AI_CONSENT_STORAGE_KEY, false);
     set({ aiConsentGranted: false });
   },
+  dismissGuide: () => {
+    writeBooleanFlag(GUIDE_DISMISSED_STORAGE_KEY, true);
+    set({ guideDismissed: true });
+  },
+  reopenGuide: () => {
+    writeBooleanFlag(GUIDE_DISMISSED_STORAGE_KEY, false);
+    set({ guideDismissed: false });
+  },
+  setPendingSampleScenarioId: (pendingSampleScenarioId) => set({ pendingSampleScenarioId }),
   showToast: (message) => {
     toastSequence += 1;
     set({ toast: { id: toastSequence, message } });

@@ -11,6 +11,7 @@ import type {
   SseMetaEvent,
   SseReplyResultEvent,
 } from '../api/types';
+import { getSampleFilterScenario } from '../lib/filterData.ts';
 
 export type FilterPhase = 'idle' | 'streaming_stage1' | 'streaming_stage2' | 'done' | 'error';
 
@@ -41,6 +42,8 @@ interface FilterStoreState {
   hadImageInRun: boolean;
   refiningAdjustment: RefineAdjustment | null;
   error: FilterUiError | null;
+  isSamplePreview: boolean;
+  activeSampleId: string | null;
 
   quota: QuotaResponse | null;
   quotaStatus: 'idle' | 'loading' | 'ready' | 'offline';
@@ -51,6 +54,8 @@ interface FilterStoreState {
   setRelationship: (relationship: RelationshipInput) => void;
   setStance: (stance: FilterStance) => void;
   setSelectedStyle: (style: ReplyStyle) => void;
+  loadSampleScenario: (scenarioId: string) => boolean;
+  clearSamplePreview: () => void;
 
   beginFilterRun: (hadImage: boolean) => void;
   applyMeta: (meta: SseMetaEvent) => void;
@@ -96,6 +101,8 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
   hadImageInRun: false,
   refiningAdjustment: null,
   error: null,
+  isSamplePreview: false,
+  activeSampleId: null,
 
   quota: null,
   quotaStatus: 'idle',
@@ -113,6 +120,8 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
       imageFile: file,
       imageName: resolvedName,
       imagePreviewUrl: previewUrl,
+      isSamplePreview: false,
+      activeSampleId: null,
       error: null,
     });
   },
@@ -126,10 +135,57 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
     });
   },
 
-  setText: (text) => set({ text }),
+  setText: (text) => set({ text, isSamplePreview: false, activeSampleId: null }),
   setRelationship: (relationship) => set({ relationship }),
   setStance: (stance) => set({ stance }),
   setSelectedStyle: (selectedStyle) => set({ selectedStyle }),
+
+  loadSampleScenario: (scenarioId) => {
+    const scenario = getSampleFilterScenario(scenarioId);
+    if (!scenario) {
+      return false;
+    }
+    safelyRevokeObjectUrl(get().imagePreviewUrl);
+    set({
+      imageFile: null,
+      imageName: null,
+      imagePreviewUrl: null,
+      text: scenario.sampleText,
+      relationship: scenario.relationship,
+      stance: scenario.stance,
+      phase: 'done',
+      meta: null,
+      filterResult: scenario.filterResult,
+      replyResult: scenario.replyResult,
+      selectedStyle: 'polite',
+      hadImageInRun: false,
+      refiningAdjustment: null,
+      error: null,
+      isSamplePreview: true,
+      activeSampleId: scenario.id,
+    });
+    return true;
+  },
+
+  clearSamplePreview: () => {
+    safelyRevokeObjectUrl(get().imagePreviewUrl);
+    set({
+      imageFile: null,
+      imageName: null,
+      imagePreviewUrl: null,
+      text: '',
+      phase: 'idle',
+      meta: null,
+      filterResult: null,
+      replyResult: null,
+      selectedStyle: 'polite',
+      hadImageInRun: false,
+      refiningAdjustment: null,
+      error: null,
+      isSamplePreview: false,
+      activeSampleId: null,
+    });
+  },
 
   beginFilterRun: (hadImage) =>
     set({
@@ -141,6 +197,8 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
       hadImageInRun: hadImage,
       refiningAdjustment: null,
       error: null,
+      isSamplePreview: false,
+      activeSampleId: null,
     }),
 
   applyMeta: (meta) => set({ meta }),
@@ -219,6 +277,8 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
       hadImageInRun: false,
       refiningAdjustment: null,
       error: null,
+      isSamplePreview: false,
+      activeSampleId: null,
     });
   },
 }));

@@ -31,6 +31,21 @@ const ACT2_LINES = [
   'あなたが安心して気配を休めるための道具です。',
 ] as const;
 
+const ACT2_PILLARS = [
+  {
+    name: '濾過（ろか）',
+    detail: 'スクショや長文のトゲを抜き、角の立たない返信案3つを整えます',
+  },
+  {
+    name: '帳（とばり）',
+    detail: '上から幕を引き下ろし、連絡から離れて心を休める静養モードです',
+  },
+  {
+    name: '結び・お暇',
+    detail: '親しい人への静養共有と、会話から自然に抜けるお暇タイマーを備えます',
+  },
+] as const;
+
 export function OnboardingExperience({
   isReplay = false,
   onComplete,
@@ -272,6 +287,22 @@ export function OnboardingExperience({
               <p className="border-l-2 border-[#C8A878]/70 pl-3.5 font-serif text-xs leading-relaxed tracking-[0.06em] text-[#C8A878] sm:text-sm">
                 預けた画面や言葉は、どこにも残さずすぐ消えます。
               </p>
+
+              <div className="grid gap-2 pt-1 sm:grid-cols-3">
+                {ACT2_PILLARS.map((pillar) => (
+                  <div
+                    key={pillar.name}
+                    className="rounded-2xl border border-[#EAE7E1]/12 bg-[#1B1F26]/75 px-3.5 py-2.5"
+                  >
+                    <p className="font-serif text-xs font-medium tracking-[0.06em] text-[#C8A878]">
+                      {pillar.name}
+                    </p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#EAE7E1]/85">
+                      {pillar.detail}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="relative z-10 flex w-full max-w-md items-center justify-between gap-3 pt-4">

@@ -28,6 +28,8 @@ interface FilterTabProps {
 export function FilterTab({ onNavigatePath }: FilterTabProps) {
   const aiConsentGranted = useAppStore((state) => state.aiConsentGranted);
   const grantAiConsent = useAppStore((state) => state.grantAiConsent);
+  const pendingSampleScenarioId = useAppStore((state) => state.pendingSampleScenarioId);
+  const setPendingSampleScenarioId = useAppStore((state) => state.setPendingSampleScenarioId);
   const showToast = useAppStore((state) => state.showToast);
   const openPlusSheet = useAppStore((state) => state.openPlusSheet);
   const authUserId = useAuthStore((state) => state.user?.id ?? null);
@@ -44,11 +46,14 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
   const refiningAdjustment = useFilterStore((state) => state.refiningAdjustment);
   const error = useFilterStore((state) => state.error);
   const quota = useFilterStore((state) => state.quota);
+  const isSamplePreview = useFilterStore((state) => state.isSamplePreview);
 
   const setImage = useFilterStore((state) => state.setImage);
   const revokeImageOnly = useFilterStore((state) => state.revokeImageOnly);
   const setText = useFilterStore((state) => state.setText);
   const setSelectedStyle = useFilterStore((state) => state.setSelectedStyle);
+  const loadSampleScenario = useFilterStore((state) => state.loadSampleScenario);
+  const clearSamplePreview = useFilterStore((state) => state.clearSamplePreview);
   const beginFilterRun = useFilterStore((state) => state.beginFilterRun);
   const applyMeta = useFilterStore((state) => state.applyMeta);
   const applyFilterResult = useFilterStore((state) => state.applyFilterResult);
@@ -91,6 +96,14 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
       controller.abort();
     };
   }, [refreshQuota, authUserId]);
+
+  useEffect(() => {
+    if (!pendingSampleScenarioId) {
+      return;
+    }
+    loadSampleScenario(pendingSampleScenarioId);
+    setPendingSampleScenarioId(null);
+  }, [pendingSampleScenarioId, loadSampleScenario, setPendingSampleScenarioId]);
 
   useEffect(() => {
     const handlePageHide = () => {
@@ -331,6 +344,11 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
   };
 
   const handleTapAdjustment = async (adjustment: RefineAdjustment) => {
+    if (isSamplePreview) {
+      showToast('サンプル表示中です。ご自身の文章を濾過するとトーン微調整も試せます。');
+      return;
+    }
+
     const token = getAuthAccessToken();
     const canUseRefine =
       token !== null &&
@@ -414,6 +432,77 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
             <div className="h-5 w-28 animate-pulse rounded-full bg-tobari-surface-subtle" />
             <div className="h-14 animate-pulse rounded-2xl bg-tobari-surface-subtle" />
           </div>
+        </section>
+      )}
+
+      {/* Empty State Output Preview before first run */}
+      {phase === 'idle' && !filterResult && !error && (
+        <section
+          aria-label="濾過結果の見本ガイド"
+          className="rounded-3xl border border-tobari-border bg-tobari-surface p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] tracking-[0.16em] text-tobari-text-secondary">
+                PREVIEW · 届く結果のながれ
+              </p>
+              <h2 className="mt-1 font-serif text-base font-medium text-tobari-text-primary">
+                濾過すると、ここに2段階で届きます
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadSampleScenario('boss_urgent')}
+              className="cursor-pointer rounded-full border border-tobari-accent-plus/70 bg-tobari-surface-subtle px-3.5 py-1.5 text-xs font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus"
+            >
+              サンプルを表示してみる
+            </button>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-4">
+              <p className="text-[11px] font-medium text-tobari-accent-plus">
+                第1段階（すぐに表示）
+              </p>
+              <p className="mt-1 text-xs font-medium text-tobari-text-primary">
+                緊急度バッジ ＋ トゲ抜き要約
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-tobari-text-secondary">
+                強い言い回しや感情を取り除き、「何が求められているか」の事実だけを1〜2文で整理します。
+              </p>
+            </div>
+            <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-4">
+              <p className="text-[11px] font-medium text-tobari-accent-plus">
+                第2段階（続いて表示）
+              </p>
+              <p className="mt-1 text-xs font-medium text-tobari-text-primary">
+                そのまま使える返信案（3パターン）
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-tobari-text-secondary">
+                「丁寧」「やわらかめ」「まずは保留」の3案から選んで1タップでコピーできます。
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Sample Preview Notice Banner */}
+      {isSamplePreview && filterResult && (
+        <section
+          aria-live="polite"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-tobari-accent-plus/50 bg-tobari-surface px-4 py-3 text-xs"
+        >
+          <p className="text-tobari-text-secondary">
+            <strong className="font-medium text-tobari-accent-plus">サンプル表示中</strong>
+            （外部送信なし · 本日の残り回数は消費されていません）
+          </p>
+          <button
+            type="button"
+            onClick={clearSamplePreview}
+            className="cursor-pointer rounded-full border border-tobari-border px-3 py-1 text-[11px] text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
+          >
+            自分の文に切り替える
+          </button>
         </section>
       )}
 

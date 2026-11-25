@@ -8,12 +8,13 @@ interface BottomNavProps {
 interface NavTabItem {
   id: TobariTab;
   label: string;
+  sublabel: string;
 }
 
 const TABS: readonly NavTabItem[] = [
-  { id: 'filter', label: '濾過' },
-  { id: 'curtain', label: '帳' },
-  { id: 'musubi', label: '結び' },
+  { id: 'filter', label: '濾過', sublabel: '要約・返信案' },
+  { id: 'curtain', label: '帳', sublabel: '静養・お暇' },
+  { id: 'musubi', label: '結び', sublabel: '共有・設定' },
 ];
 
 function TabIcon({ tab }: { tab: TobariTab }) {
@@ -83,11 +84,14 @@ export function BottomNav({ onSelectTab }: BottomNavProps) {
                   />
                 )}
               </span>
-              <span className="tracking-[0.08em]">{tab.label}</span>
+              <span className="text-xs tracking-[0.08em]">{tab.label}</span>
+              <span className="text-[10px] leading-none text-tobari-text-secondary">
+                {tab.sublabel}
+              </span>
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="h-0.5 w-6 rounded-full bg-tobari-accent-plus"
+                  className="mt-0.5 h-0.5 w-6 rounded-full bg-tobari-accent-plus"
                 />
               )}
             </button>

@@ -380,6 +380,51 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
               </button>
             </div>
           </section>
+        </>
+      )}
+
+      {/* What is Musubi? Visual 3-Step Guide */}
+      <section
+        aria-labelledby="musubi-mechanism-title"
+        className="rounded-3xl border border-tobari-border bg-tobari-surface p-6"
+      >
+        <p className="text-[11px] tracking-[0.18em] text-tobari-accent-plus">
+          HOW MUSUBI WORKS · 「結び」とは？
+        </p>
+        <h2
+          id="musubi-mechanism-title"
+          className="mt-1 font-serif text-lg font-medium tracking-[0.04em]"
+        >
+          既読もチャットも持たない、静かな共有札
+        </h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-tobari-text-secondary">
+          パートナーや親友など、ごく親しい相手にだけ「いま帳を下ろして休んでいます（月相と戻る目安）」をそっと伝える仕組みです。
+        </p>
+
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+          <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-3.5 text-xs">
+            <p className="font-medium text-tobari-accent-plus">① 札リンクを渡す</p>
+            <p className="mt-1 leading-relaxed text-tobari-text-secondary">
+              専用URLを渡すだけ。見る側は登録なしでも状態を確認できます。
+            </p>
+          </div>
+          <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-3.5 text-xs">
+            <p className="font-medium text-tobari-accent-plus">② 帳と自動で連動</p>
+            <p className="mt-1 leading-relaxed text-tobari-text-secondary">
+              自分が「帳」を下ろすと、相手の画面にも静養中がそっと反映されます。
+            </p>
+          </div>
+          <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-3.5 text-xs">
+            <p className="font-medium text-tobari-accent-plus">③ 静かな絶縁</p>
+            <p className="mt-1 leading-relaxed text-tobari-text-secondary">
+              距離を置きたい時は「リンク再発行」だけで、通知なく接続を閉じられます。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {isAuthenticated && (
+        <>
 
           {/* My Sharing Status ("帳の札") */}
           <section className="rounded-3xl border border-tobari-border bg-tobari-surface p-6">
@@ -633,6 +678,9 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
         <h2 className="font-serif text-base font-medium tracking-[0.04em]">
           表示と物語
         </h2>
+        <p className="mt-1 text-xs text-tobari-text-secondary">
+          明暗テーマの切り替えと、初回導入ストーリー（「『帳』とは…」3幕）の再再生ができます。
+        </p>
 
         <div className="mt-4 grid grid-cols-2 gap-2.5">
           <button

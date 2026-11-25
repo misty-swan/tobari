@@ -126,6 +126,9 @@ export function OitomaTimerPanel() {
           >
             品格を保って抜けるための静かな合図
           </h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-tobari-text-secondary">
+            「お暇（おいとま）」は、長引く会話・会議・飲み会から角を立てずに席を立つための自分用リマインダーです。指定時刻になると、自然な予定確認画面を表示します。
+          </p>
         </div>
 
         <button
@@ -141,6 +144,18 @@ export function OitomaTimerPanel() {
         >
           控えめな音：{soundEnabled ? 'オン' : 'オフ'}
         </button>
+      </div>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3 py-2 text-[11px] text-tobari-text-secondary">
+          <strong className="font-medium text-tobari-accent-plus">① 選ぶ</strong> 合図・時間・用件を設定
+        </div>
+        <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3 py-2 text-[11px] text-tobari-text-secondary">
+          <strong className="font-medium text-tobari-accent-plus">② 待つ</strong> この画面を開いて待機
+        </div>
+        <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3 py-2 text-[11px] text-tobari-text-secondary">
+          <strong className="font-medium text-tobari-accent-plus">③ 退席</strong> 時間になると画面でお知らせ
+        </div>
       </div>
 
       {status === 'armed' && targetAtMs !== null ? (

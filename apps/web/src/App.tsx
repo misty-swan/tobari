@@ -466,7 +466,7 @@ export function App() {
         <main className="mx-auto max-w-xl px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6">
           <Suspense fallback={<RouteFallback />}>
             {activeTab === 'filter' && <FilterTab onNavigatePath={navigatePath} />}
-            {activeTab === 'curtain' && <CurtainTab />}
+            {activeTab === 'curtain' && <CurtainTab onSelectTab={handleSelectTab} />}
             {activeTab === 'musubi' && <MusubiTab onNavigatePath={navigatePath} />}
           </Suspense>
         </main>
