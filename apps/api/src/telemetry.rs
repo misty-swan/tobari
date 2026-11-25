@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use axum::{
     extract::{MatchedPath, Request},
-    http::HeaderValue,
+    http::{HeaderName, HeaderValue, header},
     middleware::Next,
     response::Response,
 };
@@ -54,6 +54,23 @@ pub async fn zero_retention_request_log(mut req: Request, next: Next) -> Respons
 
     if let Ok(header_val) = HeaderValue::from_str(&request_id) {
         response.headers_mut().insert(REQUEST_ID_HEADER, header_val);
+    }
+
+    let headers_mut = response.headers_mut();
+    headers_mut.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    headers_mut.insert(
+        HeaderName::from_static("referrer-policy"),
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers_mut.insert(
+        HeaderName::from_static("x-frame-options"),
+        HeaderValue::from_static("DENY"),
+    );
+    if !headers_mut.contains_key(header::CACHE_CONTROL) {
+        headers_mut.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
 
     tracing::info!(

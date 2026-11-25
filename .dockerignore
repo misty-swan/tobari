@@ -1,0 +1,13 @@
+.git
+.gitignore
+.github
+node_modules
+**/node_modules
+apps/web
+apps/api/target
+apps/api/.env*
+STATE.md
+*.md
+tobari-docs/*
+!tobari-docs/schemas
+!tobari-docs/schemas/**
