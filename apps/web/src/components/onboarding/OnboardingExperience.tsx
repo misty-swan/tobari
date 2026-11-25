@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { shouldCommitCurtainToggle } from '../../lib/curtainData';
@@ -11,8 +10,6 @@ interface OnboardingExperienceProps {
   isReplay?: boolean;
   onComplete: () => void;
 }
-
-const SILK_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 const ACT1_LINES = [
   '空間をそっと仕切る、ひとひらの幕。',
@@ -43,7 +40,7 @@ export function OnboardingExperience({
   const [act3Lowered, setAct3Lowered] = useState(false);
   const [isSwiping, setIsSwiping] = useState(false);
 
-  const swipeAreaRef = useRef<HTMLDivElement | null>(null);
+  const swipeAreaRef = useRef<HTMLElement | null>(null);
   const veilRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     active: boolean;
@@ -91,7 +88,7 @@ export function OnboardingExperience({
     veil.style.opacity = clamped > 0.01 ? '1' : '0';
   }, []);
 
-  const handleAct3PointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handleAct3PointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (act3Lowered || event.button > 0) {
       return;
     }
@@ -118,7 +115,7 @@ export function OnboardingExperience({
     setIsSwiping(true);
   };
 
-  const handleAct3PointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handleAct3PointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag.active || drag.pointerId !== event.pointerId || act3Lowered) {
       return;
@@ -144,7 +141,7 @@ export function OnboardingExperience({
     }
   };
 
-  const handleAct3PointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handleAct3PointerEnd = (event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag.active || drag.pointerId !== event.pointerId) {
       return;
@@ -173,7 +170,7 @@ export function OnboardingExperience({
       className="fixed inset-0 z-50 flex flex-col bg-[#111317] text-[#EAE7E1]"
     >
       {/* Top bar with act indicator & skip */}
-      <div className="relative z-20 flex items-center justify-between px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
+      <header className="relative z-20 flex items-center justify-between px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
         <div className="flex items-center gap-2" aria-label={`第${act}幕 / 全3幕`}>
           {[1, 2, 3].map((step) => (
             <span
@@ -192,17 +189,13 @@ export function OnboardingExperience({
         >
           {isReplay ? '閉じる' : 'スキップ'}
         </button>
-      </div>
+      </header>
 
-      <AnimatePresence mode="wait">
+      <main className="flex flex-1 flex-col">
         {act === 1 && (
-          <motion.section
+          <section
             key="act-1"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reducedMotion ? 0.25 : 0.65, ease: SILK_EASE }}
-            className="relative flex flex-1 flex-col items-center justify-between px-6 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]"
+            className="tobari-fade-in relative flex flex-1 flex-col items-center justify-between px-6 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]"
           >
             <div
               aria-hidden="true"
@@ -211,33 +204,13 @@ export function OnboardingExperience({
 
             <div className="relative z-10 flex w-full max-w-2xl flex-1 items-center justify-center py-4">
               <div className="sm:writing-vertical-rl flex flex-col items-center gap-6 sm:h-[26rem] sm:items-start sm:gap-5">
-                <motion.h1
-                  initial={reducedMotion ? { opacity: 0 } : { opacity: 0, filter: 'blur(4px)' }}
-                  animate={{ opacity: 1, filter: 'blur(0px)' }}
-                  transition={{ duration: reducedMotion ? 0.25 : 0.9, ease: SILK_EASE }}
-                  className="font-serif text-3xl font-medium tracking-[0.22em] text-[#EAE7E1] sm:text-4xl"
-                >
+                <h1 className="font-serif text-3xl font-medium tracking-[0.22em] text-[#EAE7E1] sm:text-4xl">
                   帳<span className="text-base font-normal text-[#9499A3]">（とばり）</span>
-                </motion.h1>
+                </h1>
 
                 <div className="space-y-2.5 text-center font-serif text-sm leading-[1.95] tracking-[0.14em] text-[#EAE7E1]/95 sm:space-y-0 sm:space-x-3 sm:text-left sm:text-base sm:leading-[2.15] sm:tracking-[0.18em]">
-                  {ACT1_LINES.map((line, idx) => (
-                    <motion.p
-                      key={line}
-                      initial={
-                        reducedMotion
-                          ? { opacity: 0 }
-                          : { opacity: 0, y: 4, filter: 'blur(3px)' }
-                      }
-                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                      transition={{
-                        duration: reducedMotion ? 0.2 : 0.85,
-                        delay: reducedMotion ? 0 : 0.35 + idx * 0.38,
-                        ease: SILK_EASE,
-                      }}
-                    >
-                      {line}
-                    </motion.p>
+                  {ACT1_LINES.map((line) => (
+                    <p key={line}>{line}</p>
                   ))}
                 </div>
               </div>
@@ -252,17 +225,13 @@ export function OnboardingExperience({
                 つづきへ
               </button>
             </div>
-          </motion.section>
+          </section>
         )}
 
         {act === 2 && (
-          <motion.section
+          <section
             key="act-2"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reducedMotion ? 0.25 : 0.65, ease: SILK_EASE }}
-            className="relative flex flex-1 flex-col items-center justify-between overflow-hidden px-6 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))]"
+            className="tobari-fade-in relative flex flex-1 flex-col items-center justify-between overflow-hidden px-6 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))]"
           >
             {/* Ai-nezumi gradient and subtle top veil motif */}
             <div
@@ -277,44 +246,19 @@ export function OnboardingExperience({
             </div>
 
             <div className="relative z-10 my-auto w-full max-w-lg space-y-6 pt-10">
-              <motion.h2
-                initial={{ opacity: 0, y: reducedMotion ? 0 : 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: reducedMotion ? 0.25 : 0.7, ease: SILK_EASE }}
-                className="font-serif text-xl leading-relaxed font-medium tracking-[0.08em] text-[#EAE7E1] sm:text-2xl"
-              >
+              <h2 className="font-serif text-xl leading-relaxed font-medium tracking-[0.08em] text-[#EAE7E1] sm:text-2xl">
                 つながり続ける毎日に、ひと呼吸の余白を。
-              </motion.h2>
+              </h2>
 
               <div className="space-y-2.5 text-sm leading-[1.95] text-[#EAE7E1]/90 sm:text-base">
-                {ACT2_LINES.map((line, idx) => (
-                  <motion.p
-                    key={line}
-                    initial={{ opacity: 0, y: reducedMotion ? 0 : 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: reducedMotion ? 0.2 : 0.65,
-                      delay: reducedMotion ? 0 : 0.2 + idx * 0.24,
-                      ease: SILK_EASE,
-                    }}
-                  >
-                    {line}
-                  </motion.p>
+                {ACT2_LINES.map((line) => (
+                  <p key={line}>{line}</p>
                 ))}
               </div>
 
-              <motion.p
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{
-                  duration: reducedMotion ? 0.2 : 0.7,
-                  delay: reducedMotion ? 0 : 1.7,
-                  ease: SILK_EASE,
-                }}
-                className="border-l-2 border-[#C8A878]/70 pl-3.5 font-serif text-xs leading-relaxed tracking-[0.06em] text-[#C8A878] sm:text-sm"
-              >
+              <p className="border-l-2 border-[#C8A878]/70 pl-3.5 font-serif text-xs leading-relaxed tracking-[0.06em] text-[#C8A878] sm:text-sm">
                 預けた画面や言葉は、どこにも残さずすぐ消えます。
-              </motion.p>
+              </p>
             </div>
 
             <div className="relative z-10 flex w-full max-w-md items-center justify-between gap-3 pt-4">
@@ -333,22 +277,18 @@ export function OnboardingExperience({
                 帳を下ろしてみる
               </button>
             </div>
-          </motion.section>
+          </section>
         )}
 
         {act === 3 && (
-          <motion.section
+          <section
             key="act-3"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reducedMotion ? 0.25 : 0.55, ease: SILK_EASE }}
             ref={swipeAreaRef}
             onPointerDown={handleAct3PointerDown}
             onPointerMove={handleAct3PointerMove}
             onPointerUp={handleAct3PointerEnd}
             onPointerCancel={handleAct3PointerEnd}
-            className="relative flex flex-1 flex-col items-center justify-between overflow-hidden px-6 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] touch-none select-none"
+            className="tobari-fade-in relative flex flex-1 flex-col items-center justify-between overflow-hidden px-6 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))] touch-none select-none"
           >
             {/* Preview of the home curtain screen behind the veil */}
             <div className="relative z-0 my-auto w-full max-w-md rounded-3xl border border-tobari-border bg-tobari-surface p-6 text-tobari-text-primary shadow-xl">
@@ -379,16 +319,7 @@ export function OnboardingExperience({
               <div className="pointer-events-none absolute inset-x-0 top-6 z-10 flex flex-col items-center gap-2">
                 <div className="h-1 w-12 rounded-full bg-[#C8A878]/85" />
                 {!reducedMotion && (
-                  <motion.div
-                    initial={{ opacity: 0.2, y: 0 }}
-                    animate={{ opacity: [0.25, 0.85, 0.25], y: [0, 36, 0] }}
-                    transition={{
-                      duration: 2.6,
-                      repeat: Number.POSITIVE_INFINITY,
-                      ease: 'easeInOut',
-                    }}
-                    className="h-10 w-[2px] rounded-full bg-gradient-to-b from-[#C8A878] to-transparent"
-                  />
+                  <div className="h-10 w-[2px] rounded-full bg-gradient-to-b from-[#C8A878] to-transparent opacity-80" />
                 )}
                 <p className="rounded-full bg-[#111317]/80 px-3.5 py-1 text-xs tracking-[0.08em] text-[#EAE7E1]">
                   上端から下へスワイプして帳を下ろす
@@ -410,19 +341,14 @@ export function OnboardingExperience({
             >
               <WashiTexture className="text-[#EAE7E1]" />
               {act3Lowered && (
-                <motion.div
-                  initial={{ opacity: 0, y: reducedMotion ? 0 : 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: reducedMotion ? 0.2 : 0.65, ease: SILK_EASE }}
-                  className="relative z-10 max-w-sm space-y-4"
-                >
+                <div className="tobari-fade-in relative z-10 max-w-sm space-y-4">
                   <p className="font-serif text-2xl font-medium tracking-[0.12em] text-[#EAE7E1]">
                     帳が下りました。
                   </p>
                   <p className="text-sm leading-relaxed text-[#EAE7E1]/90">
                     ここでは、急いで返事をしなくて大丈夫です。
                   </p>
-                </motion.div>
+                </div>
               )}
             </div>
 
@@ -449,9 +375,9 @@ export function OnboardingExperience({
                 </button>
               )}
             </div>
-          </motion.section>
+          </section>
         )}
-      </AnimatePresence>
+      </main>
     </div>
   );
 }

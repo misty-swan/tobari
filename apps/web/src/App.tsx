@@ -1,25 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchQuota } from './api/client';
+import { Toast } from './components/common/Toast';
+import { TobariCurtainController } from './components/curtain/TobariCurtainController';
+import { BottomNav } from './components/layout/BottomNav';
 import { parseBillingReturnParam, type BillingReturnOutcome } from './lib/billingData';
 import { consumeSharedTargetPayload } from './lib/shareTarget';
-
-import { AccountDeletionModal } from './components/auth/AccountDeletionModal';
-import { AuthModal } from './components/auth/AuthModal';
-import { PlusBottomSheet } from './components/common/PlusBottomSheet';
-import { Toast } from './components/common/Toast';
-import { CurtainTab } from './components/curtain/CurtainTab';
-import { TobariCurtainController } from './components/curtain/TobariCurtainController';
-import { FilterTab } from './components/filter/FilterTab';
-import { BottomNav } from './components/layout/BottomNav';
-import { MusubiTab } from './components/musubi/MusubiTab';
-import { OitomaRuntimeOverlay } from './components/oitoma/OitomaRuntimeOverlay';
-import { OnboardingExperience } from './components/onboarding/OnboardingExperience';
-import { PublicStatusPage } from './pages/PublicStatusPage';
-import { AccountDeletionPage } from './pages/legal/AccountDeletionPage';
-import { PrivacyPage } from './pages/legal/PrivacyPage';
-import { TermsPage } from './pages/legal/TermsPage';
-import { TokushohoPage } from './pages/legal/TokushohoPage';
 import {
   pathnameForTab,
   resolveTabFromPathname,
@@ -30,7 +16,54 @@ import { useAuthStore } from './stores/authStore';
 import { useCurtainStore } from './stores/curtainStore';
 import { useFilterStore } from './stores/filterStore';
 import { useMusubiStore } from './stores/musubiStore';
+import { useOitomaStore } from './stores/oitomaStore';
 import { applyThemeToDocument, useThemeStore } from './stores/themeStore';
+
+const OnboardingExperience = lazy(() =>
+  import('./components/onboarding/OnboardingExperience').then((m) => ({
+    default: m.OnboardingExperience,
+  })),
+);
+const FilterTab = lazy(() =>
+  import('./components/filter/FilterTab').then((m) => ({ default: m.FilterTab })),
+);
+const CurtainTab = lazy(() =>
+  import('./components/curtain/CurtainTab').then((m) => ({ default: m.CurtainTab })),
+);
+const MusubiTab = lazy(() =>
+  import('./components/musubi/MusubiTab').then((m) => ({ default: m.MusubiTab })),
+);
+const PublicStatusPage = lazy(() =>
+  import('./pages/PublicStatusPage').then((m) => ({ default: m.PublicStatusPage })),
+);
+const TermsPage = lazy(() =>
+  import('./pages/legal/TermsPage').then((m) => ({ default: m.TermsPage })),
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/legal/PrivacyPage').then((m) => ({ default: m.PrivacyPage })),
+);
+const TokushohoPage = lazy(() =>
+  import('./pages/legal/TokushohoPage').then((m) => ({ default: m.TokushohoPage })),
+);
+const AccountDeletionPage = lazy(() =>
+  import('./pages/legal/AccountDeletionPage').then((m) => ({ default: m.AccountDeletionPage })),
+);
+const PlusBottomSheet = lazy(() =>
+  import('./components/common/PlusBottomSheet').then((m) => ({ default: m.PlusBottomSheet })),
+);
+const AuthModal = lazy(() =>
+  import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const AccountDeletionModal = lazy(() =>
+  import('./components/auth/AccountDeletionModal').then((m) => ({
+    default: m.AccountDeletionModal,
+  })),
+);
+const OitomaRuntimeOverlay = lazy(() =>
+  import('./components/oitoma/OitomaRuntimeOverlay').then((m) => ({
+    default: m.OitomaRuntimeOverlay,
+  })),
+);
 
 function normalizePath(pathname: string): string {
   const trimmed = pathname.replace(/\/+$/, '');
@@ -60,12 +93,33 @@ function extractSharePathSlug(path: string): string | null {
   }
 }
 
+function resolveDocumentTitle(path: string, activeTab: TobariTab): string {
+  if (path === '/legal/terms') return '利用規約 | 帳 - tobari';
+  if (path === '/legal/privacy') return 'プライバシーポリシー | 帳 - tobari';
+  if (path === '/legal/tokushoho') return '特定商取引法に基づく表記 | 帳 - tobari';
+  if (path === '/legal/account-deletion') return 'アカウント削除について | 帳 - tobari';
+  if (path.startsWith('/share/')) return '静養ステータス | 帳 - tobari';
+  switch (activeTab) {
+    case 'filter':
+      return '濾過 | 帳 - tobari';
+    case 'musubi':
+      return '結びと設定 | 帳 - tobari';
+    case 'curtain':
+      return '帳 - tobari';
+  }
+}
+
+function RouteFallback() {
+  return <div className="min-h-[50dvh]" aria-hidden="true" />;
+}
+
 export function App() {
   const theme = useThemeStore((state) => state.theme);
 
   const activeTab = useAppStore((state) => state.activeTab);
   const onboardingCompleted = useAppStore((state) => state.onboardingCompleted);
   const onboardingReplayOpen = useAppStore((state) => state.onboardingReplayOpen);
+  const plusSheetOpen = useAppStore((state) => state.plusSheet.open);
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const completeOnboarding = useAppStore((state) => state.completeOnboarding);
   const closeOnboardingReplay = useAppStore((state) => state.closeOnboardingReplay);
@@ -73,6 +127,8 @@ export function App() {
 
   const authStatus = useAuthStore((state) => state.status);
   const authUserId = useAuthStore((state) => state.user?.id ?? null);
+  const authModalOpen = useAuthStore((state) => state.authModalOpen);
+  const deleteModalOpen = useAuthStore((state) => state.deleteModalOpen);
   const hydrateSession = useAuthStore((state) => state.hydrateSession);
   const signInWithSessionRequest = useAuthStore((state) => state.signInWithSessionRequest);
   const syncTrialCountsFromQuota = useAuthStore((state) => state.syncTrialCountsFromQuota);
@@ -89,6 +145,8 @@ export function App() {
   const loadMusubiAll = useMusubiStore((state) => state.loadAll);
   const syncFromCurtainState = useMusubiStore((state) => state.syncFromCurtainState);
   const resetMusubi = useMusubiStore((state) => state.reset);
+
+  const oitomaStatus = useOitomaStore((state) => state.status);
 
   const hydratedForUserRef = useRef<string | null>(null);
   const [pendingCallbackToken] = useState<string | null>(() => {
@@ -145,6 +203,12 @@ export function App() {
   useEffect(() => {
     applyThemeToDocument(theme);
   }, [theme]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = resolveDocumentTitle(currentPath, activeTab);
+    }
+  }, [currentPath, activeTab]);
 
   useEffect(() => {
     void hydrateSession();
@@ -340,28 +404,50 @@ export function App() {
 
   let pageContent: React.ReactNode;
   if (currentPath === '/legal/terms') {
-    pageContent = <TermsPage onNavigate={navigatePath} />;
+    pageContent = (
+      <Suspense fallback={<RouteFallback />}>
+        <TermsPage onNavigate={navigatePath} />
+      </Suspense>
+    );
   } else if (currentPath === '/legal/privacy') {
-    pageContent = <PrivacyPage onNavigate={navigatePath} />;
+    pageContent = (
+      <Suspense fallback={<RouteFallback />}>
+        <PrivacyPage onNavigate={navigatePath} />
+      </Suspense>
+    );
   } else if (currentPath === '/legal/tokushoho') {
-    pageContent = <TokushohoPage onNavigate={navigatePath} />;
+    pageContent = (
+      <Suspense fallback={<RouteFallback />}>
+        <TokushohoPage onNavigate={navigatePath} />
+      </Suspense>
+    );
   } else if (currentPath === '/legal/account-deletion') {
-    pageContent = <AccountDeletionPage onNavigate={navigatePath} />;
+    pageContent = (
+      <Suspense fallback={<RouteFallback />}>
+        <AccountDeletionPage onNavigate={navigatePath} />
+      </Suspense>
+    );
   } else if (shareSlug !== null) {
-    pageContent = <PublicStatusPage shareSlug={shareSlug} onNavigatePath={navigatePath} />;
+    pageContent = (
+      <Suspense fallback={<RouteFallback />}>
+        <PublicStatusPage shareSlug={shareSlug} onNavigatePath={navigatePath} />
+      </Suspense>
+    );
   } else if (showOnboarding) {
     pageContent = (
-      <OnboardingExperience
-        isReplay={onboardingCompleted && onboardingReplayOpen}
-        onComplete={() => {
-          if (onboardingReplayOpen) {
-            closeOnboardingReplay();
-          }
-          if (!onboardingCompleted) {
-            completeOnboarding();
-          }
-        }}
-      />
+      <Suspense fallback={<RouteFallback />}>
+        <OnboardingExperience
+          isReplay={onboardingCompleted && onboardingReplayOpen}
+          onComplete={() => {
+            if (onboardingReplayOpen) {
+              closeOnboardingReplay();
+            }
+            if (!onboardingCompleted) {
+              completeOnboarding();
+            }
+          }}
+        />
+      </Suspense>
     );
   } else {
     pageContent = (
@@ -381,13 +467,20 @@ export function App() {
         )}
 
         <main className="mx-auto max-w-xl px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6">
-          {activeTab === 'filter' && <FilterTab onNavigatePath={navigatePath} />}
-          {activeTab === 'curtain' && <CurtainTab />}
-          {activeTab === 'musubi' && <MusubiTab onNavigatePath={navigatePath} />}
+          <Suspense fallback={<RouteFallback />}>
+            {activeTab === 'filter' && <FilterTab onNavigatePath={navigatePath} />}
+            {activeTab === 'curtain' && <CurtainTab />}
+            {activeTab === 'musubi' && <MusubiTab onNavigatePath={navigatePath} />}
+          </Suspense>
         </main>
 
         <BottomNav onSelectTab={handleSelectTab} />
-        <OitomaRuntimeOverlay />
+
+        {oitomaStatus !== 'idle' && (
+          <Suspense fallback={null}>
+            <OitomaRuntimeOverlay />
+          </Suspense>
+        )}
       </>
     );
   }
@@ -396,9 +489,21 @@ export function App() {
     <div className="min-h-dvh bg-tobari-bg text-tobari-text-primary">
       {pageContent}
       <Toast />
-      <PlusBottomSheet />
-      <AuthModal />
-      <AccountDeletionModal />
+      {plusSheetOpen && (
+        <Suspense fallback={null}>
+          <PlusBottomSheet />
+        </Suspense>
+      )}
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal />
+        </Suspense>
+      )}
+      {deleteModalOpen && (
+        <Suspense fallback={null}>
+          <AccountDeletionModal />
+        </Suspense>
+      )}
     </div>
   );
 }

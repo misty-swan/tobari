@@ -1,5 +1,4 @@
 import type { MouseEvent, ReactNode } from 'react';
-import { motion } from 'framer-motion';
 
 import { useThemeStore } from '../../stores/themeStore';
 import { LEGAL_LINKS, LEGAL_META } from './legalData';
@@ -42,12 +41,7 @@ export function LegalLayout({
 
   return (
     <div className="min-h-dvh bg-tobari-bg px-6 pt-[max(2rem,env(safe-area-inset-top))] pb-[max(3rem,env(safe-area-inset-bottom))] text-tobari-text-primary">
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        className="mx-auto flex max-w-2xl flex-col gap-8"
-      >
+      <div className="tobari-fade-in mx-auto flex max-w-2xl flex-col gap-8">
         <nav
           aria-label="ページ上部ナビゲーション"
           className="flex items-center justify-between gap-4 border-b border-tobari-border pb-4"
@@ -108,7 +102,7 @@ export function LegalLayout({
             })}
           </ul>
         </footer>
-      </motion.div>
+      </div>
     </div>
   );
 }
