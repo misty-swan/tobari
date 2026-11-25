@@ -265,7 +265,7 @@ export function OnboardingExperience({
             />
             <div
               aria-hidden="true"
-              className="tobari-curtain-valance pointer-events-none absolute inset-x-0 top-0 h-20 overflow-hidden border-b border-[rgba(200,168,120,0.32)] bg-[rgba(24,30,42,0.78)] backdrop-blur-md"
+              className="tobari-curtain-valance pointer-events-none absolute inset-x-0 top-0 h-14 overflow-hidden border-b border-[rgba(200,168,120,0.32)] bg-[rgba(24,30,42,0.78)] backdrop-blur-md"
             >
               <WashiTexture className="text-[#EAE7E1]" texture="washi" />
               <div className="absolute inset-x-0 bottom-1.5 flex justify-center">
@@ -273,7 +273,7 @@ export function OnboardingExperience({
               </div>
             </div>
 
-            <div className="relative z-10 my-auto w-full max-w-lg space-y-6 pt-10">
+            <div className="relative z-10 my-auto w-full max-w-lg space-y-5 pt-14">
               <h2 className="font-serif text-xl leading-relaxed font-medium tracking-[0.08em] text-[#EAE7E1] sm:text-2xl">
                 つながり続ける毎日に、ひと呼吸の余白を。
               </h2>

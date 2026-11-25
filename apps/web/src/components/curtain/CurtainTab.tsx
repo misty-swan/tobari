@@ -133,8 +133,8 @@ export function CurtainTab({ onSelectTab }: CurtainTabProps) {
 
           <div className="mt-4 space-y-2.5">
             <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <p className="font-serif text-sm font-medium text-tobari-text-primary">
                     ① 濾過（ろか）：重たい連絡の角を落としたい
                   </p>
@@ -162,8 +162,8 @@ export function CurtainTab({ onSelectTab }: CurtainTabProps) {
             </div>
 
             <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <p className="font-serif text-sm font-medium text-tobari-text-primary">
                     ② 帳（とばり）：いまは連絡から離れて休みたい
                   </p>
@@ -174,7 +174,7 @@ export function CurtainTab({ onSelectTab }: CurtainTabProps) {
                 <button
                   type="button"
                   onClick={() => lowerCurtain({ expandSanctuary: true })}
-                  className="shrink-0 cursor-pointer rounded-full border border-tobari-border-strong bg-tobari-surface px-3.5 py-1.5 text-[11px] font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
+                  className="self-start shrink-0 cursor-pointer rounded-full border border-tobari-border-strong bg-tobari-surface px-3.5 py-1.5 text-[11px] font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus sm:self-auto"
                 >
                   静養幕を広げる
                 </button>
@@ -182,8 +182,8 @@ export function CurtainTab({ onSelectTab }: CurtainTabProps) {
             </div>
 
             <div className="rounded-2xl border border-tobari-border bg-tobari-surface-subtle p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <p className="font-serif text-sm font-medium text-tobari-text-primary">
                     ③ 結び・お暇：距離をやさしく保ちたい
                   </p>
@@ -329,8 +329,8 @@ export function CurtainTab({ onSelectTab }: CurtainTabProps) {
 
       {/* High-priority Shortcut to Filter */}
       <section className="rounded-3xl border border-tobari-border bg-tobari-surface p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
             <p className="text-[11px] tracking-[0.16em] text-tobari-accent-plus">
               FILTER · 濾過（1日3回無料・登録不要）
             </p>
