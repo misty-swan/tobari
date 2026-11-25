@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-25
-* **現在フェーズ**: Phase 1 — **Week 4 (M4) 実装完了**（Apple/Google 実プロバイダ疎通・Resend 送信ドメイン設定は外部手続き完了後に実施） ／ 次：**Week 5 (M5)**
+* **現在フェーズ**: Phase 1 — **Week 5 (M5) 実装完了**（Stripe 本番アカウント審査・実機 Android Share Sheet / iOS PWA スタンドアロン確認は外部手続き・実機確認後に実施） ／ 次：**Week 6 (M6)**
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -15,8 +15,8 @@
 | | **M2**: コア AI ＆ クォータ | Week 2 | **完了** | Gemini ハイブリッド通信、2段階 SSE、フォールバック、日次／バースト制御 |
 | | **M3**: UX コア ＆ 濾過画面 | Week 3 | **完了** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル（実機確認は残課題） |
 | | **M4**: 認証・共有・お暇タイマー | Week 4 | **完了** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
-| | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **次に着手** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
-| | **M6**: 監査・最適化・**PWA 公開** | Week 6 | 未着手 | 零残存セキュリティ監査、Lighthouse 95+ 達成、本番デプロイ＆一般公開 |
+| | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **完了** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
+| | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **次に着手** | 零残存セキュリティ監査、Lighthouse 95+ 達成、本番デプロイ＆一般公開 |
 | **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
 | | **M8**: 共有拡張 ＆ ウィジェット | Week 8 | 未着手 | Share Extension / Intent、WidgetKit / Glance、Play クローズドテスト開始 |
 | | **M9**: RevenueCat ＆ 審査対策完了 | Week 9 | 未着手 | アプリ内課金統合、Web 契約同期、Apple/Google ガイドライン全項目実機検証 |
@@ -69,7 +69,17 @@
 
 ---
 
-## 6. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
+## 6. Week 5（M5）完了項目チェックリスト
+
+* [x] Backend Stripe Web 課金実装（`POST /v1/billing/checkout` オープンリダイレクト防止＆`409 ALREADY_SUBSCRIBED`、`POST /v1/billing/portal`、`POST /v1/webhooks/stripe` 定数時間 `Stripe-Signature` HMAC-SHA256 検証・`webhook_events` 冪等性・Stripe/App Store/Play Store 全契約合算による `users.plan_tier` 再計算）
+* [x] Backend 定期クリーンアップエンドポイント実装（`POST /internal/cleanup`、`CLEANUP_BEARER_TOKEN` 定数時間認証、過去日 `guest_ip_buckets`・期限切れ／消費済み `auth_challenges`・期限切れ／24h 経過失効済み `refresh_tokens` の物理削除）
+* [x] Backend 結合テスト拡充（`tests/billing_and_cleanup_tests.rs`：Checkout/Portal・Webhook ライフサイクル＆重複耐性＆マルチプロバイダ・日次 50 / 月次 500 合算フェアユース切替＆JST 跨ぎリセット・クリーンアップ・零残存ログ非漏洩）
+* [x] Frontend Web 課金導線＆有料機能アンロック（`PlusBottomSheet` の月額/年額 Checkout 接続＆Portal 接続、`isWebBillingAllowed()` による Capacitor ネイティブビルド抑止、日次上限・微調整・結び上限の 3 タイミング導線、幕テクスチャ 4 種＆オフライン Web Audio 環境音 3 種）
+* [x] Frontend Workbox PWA・Web Share Target 完成（`vite-plugin-pwa` `injectManifest` 構成、`manifest.webmanifest` `lang: "ja"` / 192・512・maskable アイコン / `share_target`、`src/sw.ts` `/share-target` `POST` → `303` リダイレクト＆`/filter?shared=1` 読込時 `cache.delete()` 零残存破棄、オフライン App Shell、iOS `viewport-fit=cover` ＆ `safe-area-inset` 対応、26 単体テスト＋PWA ビルド全件パス）
+
+---
+
+## 7. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
 
 | 項目 | 状態 | 構築済みリソース / メモ |
 |---|---|---|
@@ -84,19 +94,19 @@
 
 ---
 
-## 7. 公開前・既知の未解決事項（Open Items）
+## 8. 公開前・既知の未解決事項（Open Items）
 
 1. **特商法・問い合わせ先プレースホルダー入力**：公開前に `apps/web/src/pages/legal/legalData.ts` の 5 箇所の `【公開前要設定：...】`（`operatorName`, `representativeName`, `address`, `phone`, `contactEmail`）を実値へ更新する。
-2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）および任意で `TOKEN_ENCRYPTION_KEY` を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
-3. **実機端末でのタッチ・ブラウザ疎通確認**：Week 3 の「導入 3 幕スワイプ」「上端スワイプ幕制御」「クリップボード画像貼り付け／コピー」および Week 4 の「お暇タイマー」「共有リンク」「Magic Link 遷移」の iOS Safari / Android Chrome 実機確認（開発環境のローカル CLI 環境には実機エミュレータが無いため未実施）。
-4. **外部 OAuth / メール配信の本番設定**：独自ドメイン確定後に `RESEND_API_KEY`・`APPLE_CLIENT_IDS` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PEM`・`GOOGLE_CLIENT_IDS` を設定し実プロバイダで疎通確認する。
+2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）および `STRIPE_SECRET_KEY`・`STRIPE_WEBHOOK_SECRET`・`STRIPE_PRICE_ID_MONTHLY`・`STRIPE_PRICE_ID_YEARLY`・`CLEANUP_BEARER_TOKEN`（任意で `TOKEN_ENCRYPTION_KEY`）を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
+3. **Stripe 本番／テストアカウント設定**：Stripe 本人確認・月額 580 円／年額 4,800 円の商品／価格 ID 作成・Webhook エンドポイント登録を完了させ実決済を通す。
+4. **実機端末でのタッチ・PWA・ブラウザ疎通確認**：Week 3 のスワイプ／クリップボード、Week 4 の「お暇タイマー」「結び」「Magic Link」、および Week 5 の Android 共有シート（`/share-target` 2 タップ起動・Cache Storage 残存ゼロ）・iOS スタンドアロン PWA 安全領域・機内モードオフライン動作の実機確認（ローカル CLI 環境に実機エミュレータが無いため未実施）。
+5. **外部 OAuth / メール配信の本番設定**：独自ドメイン確定後に `RESEND_API_KEY`・`APPLE_CLIENT_IDS` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PEM`・`GOOGLE_CLIENT_IDS` を設定し実プロバイダで疎通確認する。
 
 ---
 
-## 8. 次のアクション（Week 5: M5 — Stripe Web 課金・フェアユース・Workbox PWA 完成）
+## 9. 次のアクション（Week 6: M6 — 品質監査・負荷確認・PWA 本番公開）
 
-* [ ] Backend Stripe 課金系実装（`POST /v1/billing/checkout`、`POST /v1/billing/portal`、`POST /v1/webhooks/stripe` 署名検証＆`webhook_events` 冪等処理・`users.plan_tier` 再計算）
-* [ ] Backend 定期クリーンアップエンドポイントまたはジョブ構築（期限切れ `auth_challenges`・`refresh_tokens`・古い `guest_ip_buckets` の物理削除）
-* [ ] Backend フェアユース検証（日次 50 回／月次 500 回合算超過時のサイレント軽量モデル切替の結合テスト拡充）
-* [ ] Frontend 課金導線＆有料機能アンロック制御（`PlusBottomSheet` から Checkout／Portal 接続、着信風お暇タイマー・結び 5 名・幕テクスチャ／環境音）
-* [ ] Frontend `vite-plugin-pwa` (Workbox) 設定（`manifest.webmanifest`、オフライン App Shell、`/share-target` `POST` → `303` リダイレクト → `cache.delete()` 零残存、iOS `viewport-fit=cover` 調整）
+* [ ] Infra / CI/CD：`.github/workflows/deploy.yml` 構築（`apps/web` → Cloudflare Pages、`apps/api` → マルチステージ Dockerfile `cargo-chef` ＋ `distroless` で Google Cloud Run `asia-northeast1` へデプロイ、Cloud Scheduler から `/internal/cleanup` 定期実行）
+* [ ] 零残存セキュリティ監査：コンテナ `/tmp` 非書込確認、本番 JSON ログ非漏洩監査、Gemini Paid Tier 本番強制検証
+* [ ] 性能計測：4G 回線相当で Lighthouse Performance 95+・FCP 1.2 秒以内、ウォーム時 SSE 開始〜第 1 段階表示 1.5 秒以内を確認
+* [ ] 法務ページ確定＆公開準備：`legalData.ts` 実値入力、利用規約・プライバシーポリシー・特商法表記・Web アカウント削除導線の最終確認、Phase 1 Go / No-Go チェックリスト全項目クリアをもって一般公開
