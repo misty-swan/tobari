@@ -4,6 +4,7 @@ import { fetchQuota } from './api/client';
 import { Toast } from './components/common/Toast';
 import { TobariCurtainController } from './components/curtain/TobariCurtainController';
 import { BottomNav } from './components/layout/BottomNav';
+import { OnboardingExperience } from './components/onboarding/OnboardingExperience';
 import { parseBillingReturnParam, type BillingReturnOutcome } from './lib/billingData';
 import { consumeSharedTargetPayload } from './lib/shareTarget';
 import {
@@ -19,11 +20,6 @@ import { useMusubiStore } from './stores/musubiStore';
 import { useOitomaStore } from './stores/oitomaStore';
 import { applyThemeToDocument, useThemeStore } from './stores/themeStore';
 
-const OnboardingExperience = lazy(() =>
-  import('./components/onboarding/OnboardingExperience').then((m) => ({
-    default: m.OnboardingExperience,
-  })),
-);
 const FilterTab = lazy(() =>
   import('./components/filter/FilterTab').then((m) => ({ default: m.FilterTab })),
 );
@@ -435,19 +431,17 @@ export function App() {
     );
   } else if (showOnboarding) {
     pageContent = (
-      <Suspense fallback={<RouteFallback />}>
-        <OnboardingExperience
-          isReplay={onboardingCompleted && onboardingReplayOpen}
-          onComplete={() => {
-            if (onboardingReplayOpen) {
-              closeOnboardingReplay();
-            }
-            if (!onboardingCompleted) {
-              completeOnboarding();
-            }
-          }}
-        />
-      </Suspense>
+      <OnboardingExperience
+        isReplay={onboardingCompleted && onboardingReplayOpen}
+        onComplete={() => {
+          if (onboardingReplayOpen) {
+            closeOnboardingReplay();
+          }
+          if (!onboardingCompleted) {
+            completeOnboarding();
+          }
+        }}
+      />
     );
   } else {
     pageContent = (

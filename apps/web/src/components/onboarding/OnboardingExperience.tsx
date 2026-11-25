@@ -171,7 +171,7 @@ export function OnboardingExperience({
     >
       {/* Top bar with act indicator & skip */}
       <header className="relative z-20 flex items-center justify-between px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3">
-        <div className="flex items-center gap-2" aria-label={`第${act}幕 / 全3幕`}>
+        <div role="img" className="flex items-center gap-2" aria-label={`第${act}幕 / 全3幕`}>
           {[1, 2, 3].map((step) => (
             <span
               key={step}
@@ -195,7 +195,7 @@ export function OnboardingExperience({
         {act === 1 && (
           <section
             key="act-1"
-            className="tobari-fade-in relative flex flex-1 flex-col items-center justify-between px-6 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]"
+            className="relative flex flex-1 flex-col items-center justify-between px-6 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]"
           >
             <div
               aria-hidden="true"
