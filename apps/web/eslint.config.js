@@ -10,6 +10,7 @@ export default tseslint.config(
   },
   {
     files: ['**/*.{ts,tsx}'],
+    ignores: ['src/sw.ts'],
     extends: [
       js.configs.recommended,
       ...tseslint.configs.recommended,
@@ -19,6 +20,14 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2023,
       globals: globals.browser,
+    },
+  },
+  {
+    files: ['src/sw.ts'],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2023,
+      globals: globals.serviceworker,
     },
   },
 );

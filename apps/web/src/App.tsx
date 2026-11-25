@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { fetchQuota } from './api/client';
 import { parseBillingReturnParam, type BillingReturnOutcome } from './lib/billingData';
+import { consumeSharedTargetPayload } from './lib/shareTarget';
 
 import { AccountDeletionModal } from './components/auth/AccountDeletionModal';
 import { AuthModal } from './components/auth/AuthModal';
@@ -75,6 +76,8 @@ export function App() {
   const hydrateSession = useAuthStore((state) => state.hydrateSession);
   const signInWithSessionRequest = useAuthStore((state) => state.signInWithSessionRequest);
   const syncTrialCountsFromQuota = useAuthStore((state) => state.syncTrialCountsFromQuota);
+  const setImage = useFilterStore((state) => state.setImage);
+  const setText = useFilterStore((state) => state.setText);
   const setQuotaReady = useFilterStore((state) => state.setQuotaReady);
 
   const curtainState = useCurtainStore((state) => state.curtainState);
@@ -117,6 +120,24 @@ export function App() {
   });
   const billingHandledRef = useRef(false);
 
+  const [pendingShareIntake] = useState<boolean>(() => {
+    if (typeof window === 'undefined') {
+      return false;
+    }
+    const url = new URL(window.location.href);
+    if (url.pathname.replace(/\/+$/, '') !== '/filter' || url.searchParams.get('shared') !== '1') {
+      return false;
+    }
+    url.searchParams.delete('shared');
+    window.history.replaceState(null, '', url.pathname + url.search);
+    return true;
+  });
+  const shareIntakeHandledRef = useRef(false);
+
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+
   const [currentPath, setCurrentPath] = useState<string>(() =>
     typeof window === 'undefined' ? '/' : normalizePath(window.location.pathname),
   );
@@ -128,6 +149,42 @@ export function App() {
   useEffect(() => {
     void hydrateSession();
   }, [hydrateSession]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingShareIntake || shareIntakeHandledRef.current) {
+      return;
+    }
+    shareIntakeHandledRef.current = true;
+    completeOnboarding();
+    setActiveTab('filter');
+
+    void consumeSharedTargetPayload().then((payload) => {
+      if (!payload) {
+        return;
+      }
+      if (payload.image) {
+        setImage(payload.image, payload.imageName);
+      }
+      if (payload.text) {
+        setText(payload.text);
+      }
+      showToast('共有された内容を読み込みました。一時キャッシュは即座に破棄されました。');
+    });
+  }, [pendingShareIntake, completeOnboarding, setActiveTab, setImage, setText, showToast]);
 
   useEffect(() => {
     if (pendingBillingOutcome === null || billingHandledRef.current) {
@@ -310,6 +367,18 @@ export function App() {
     pageContent = (
       <>
         <TobariCurtainController />
+
+        {isOffline && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mx-auto mt-3 max-w-xl px-4 sm:px-6"
+          >
+            <p className="rounded-2xl border border-tobari-border bg-tobari-surface px-4 py-2 text-center text-[11px] text-tobari-text-secondary">
+              オフライン中です。「帳を下ろす」「お暇タイマー（前面）」はそのままご利用いただけます。
+            </p>
+          </div>
+        )}
 
         <main className="mx-auto max-w-xl px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6">
           {activeTab === 'filter' && <FilterTab onNavigatePath={navigatePath} />}
