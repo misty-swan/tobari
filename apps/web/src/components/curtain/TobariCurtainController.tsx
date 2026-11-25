@@ -272,7 +272,10 @@ export function TobariCurtainController() {
   return (
     <>
       {/* Persistent Top Valance & Pull-Cord Strip */}
-      <div className="tobari-curtain-valance sticky top-0 z-30 overflow-hidden border-b border-[var(--tobari-curtain-trim)] bg-[var(--tobari-curtain-hem-bg)]/94 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+      <header
+        aria-label="帳の操作バー"
+        className="tobari-curtain-valance sticky top-0 z-30 overflow-hidden border-b border-[var(--tobari-curtain-trim)] bg-[var(--tobari-curtain-hem-bg)]/94 pt-[env(safe-area-inset-top)] backdrop-blur-md"
+      >
         <WashiTexture className="text-tobari-text-primary opacity-70" texture={effectiveTexture} />
 
         <div
@@ -361,7 +364,7 @@ export function TobariCurtainController() {
             )}
           </div>
         </div>
-      </div>
+      </header>
 
       {/* Live Backdrop Dim Scrim during drag / lowered state */}
       <div
@@ -383,6 +386,7 @@ export function TobariCurtainController() {
         role={isOverlayOpen ? 'dialog' : undefined}
         aria-modal={isOverlayOpen ? 'true' : undefined}
         aria-hidden={!isOverlayOpen && !isDragging}
+        inert={!isOverlayOpen && !isDragging ? true : undefined}
         aria-label="帳（静養モード）"
         style={{
           transform: isOverlayOpen ? 'translate3d(0, 0, 0)' : 'translate3d(0, -100%, 0)',

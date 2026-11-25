@@ -694,7 +694,7 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
             }`}
           >
             <div className="text-xs font-medium">夜の帳</div>
-            <div className="mt-0.5 text-[11px] opacity-85">深い墨色（標準）</div>
+            <div className="mt-0.5 text-[11px]">深い墨色（標準）</div>
           </button>
 
           <button
@@ -708,7 +708,7 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
             }`}
           >
             <div className="text-xs font-medium">昼の帳</div>
-            <div className="mt-0.5 text-[11px] opacity-85">生成り和紙</div>
+            <div className="mt-0.5 text-[11px]">生成り和紙</div>
           </button>
         </div>
 

@@ -216,9 +216,9 @@ export function OitomaTimerPanel() {
               >
                 <div className="flex items-center justify-between gap-2 text-xs font-medium">
                   <span>静かな予定通知</span>
-                  <span className="text-[11px] opacity-80">無料</span>
+                  <span className="text-[11px]">無料</span>
                 </div>
-                <p className="mt-1 text-[11px] opacity-85">
+                <p className="mt-1 text-[11px]">
                   落ち着いたリマインダー画面でそっと時刻をお知らせします
                 </p>
               </button>
@@ -239,7 +239,7 @@ export function OitomaTimerPanel() {
                     帳・極
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] opacity-85">
+                <p className="mt-1 text-[11px]">
                   『帳』独自の落ち着いた連絡確認シミュレーション画面を開きます
                 </p>
               </button>
@@ -265,7 +265,7 @@ export function OitomaTimerPanel() {
                     }`}
                   >
                     <div className="text-xs font-medium">{option.label}</div>
-                    <div className="mt-0.5 text-[11px] opacity-85">{option.sublabel}</div>
+                    <div className="mt-0.5 text-[11px]">{option.sublabel}</div>
                   </button>
                 );
               })}
