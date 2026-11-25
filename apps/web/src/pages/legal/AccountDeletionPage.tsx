@@ -1,3 +1,4 @@
+import { useAuthStore } from '../../stores/authStore';
 import { LegalLayout } from './LegalLayout';
 import { LEGAL_META } from './legalData';
 
@@ -6,6 +7,9 @@ interface AccountDeletionPageProps {
 }
 
 export function AccountDeletionPage({ onNavigate }: AccountDeletionPageProps) {
+  const authStatus = useAuthStore((state) => state.status);
+  const openAuthModal = useAuthStore((state) => state.openAuthModal);
+  const openDeleteModal = useAuthStore((state) => state.openDeleteModal);
   return (
     <LegalLayout
       title="アカウントとデータの削除について"
@@ -70,8 +74,28 @@ export function AccountDeletionPage({ onNavigate }: AccountDeletionPageProps) {
         <p className="text-tobari-text-secondary">
           端末からアプリをアンインストール済みでログイン操作が難しい場合は、登録メールアドレスまたは利用プロバイダ情報を添えて{' '}
           {LEGAL_META.contactEmail}{' '}
-          宛にご連絡いただくか、Web 版（PWA）のアカウント管理画面からログインのうえ削除を実行してください。本人確認完了後、速やかに全アカウントデータを物理削除いたします。
+          宛にご連絡いただくか、下のボタンからログインのうえ Web 上で即時削除を実行してください。本人確認完了後、速やかに全アカウントデータを物理削除いたします。
         </p>
+
+        <div className="pt-2">
+          {authStatus === 'authenticated' ? (
+            <button
+              type="button"
+              onClick={openDeleteModal}
+              className="cursor-pointer rounded-full border border-tobari-urgency-high px-5 py-2 text-xs font-medium text-tobari-urgency-high transition-colors hover:bg-tobari-bg"
+            >
+              このアカウントを今すぐ削除する
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openAuthModal}
+              className="cursor-pointer rounded-full border border-tobari-border-strong bg-tobari-bg px-5 py-2 text-xs font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
+            >
+              ログインしてアカウントを削除する
+            </button>
+          )}
+        </div>
       </section>
     </LegalLayout>
   );

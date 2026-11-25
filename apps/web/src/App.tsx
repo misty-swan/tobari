@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { AccountDeletionModal } from './components/auth/AccountDeletionModal';
+import { AuthModal } from './components/auth/AuthModal';
 import { PlusBottomSheet } from './components/common/PlusBottomSheet';
 import { Toast } from './components/common/Toast';
 import { CurtainTab } from './components/curtain/CurtainTab';
@@ -8,6 +10,7 @@ import { FilterTab } from './components/filter/FilterTab';
 import { BottomNav } from './components/layout/BottomNav';
 import { MusubiTab } from './components/musubi/MusubiTab';
 import { OnboardingExperience } from './components/onboarding/OnboardingExperience';
+import { PublicStatusPage } from './pages/PublicStatusPage';
 import { AccountDeletionPage } from './pages/legal/AccountDeletionPage';
 import { PrivacyPage } from './pages/legal/PrivacyPage';
 import { TermsPage } from './pages/legal/TermsPage';
@@ -18,6 +21,9 @@ import {
   useAppStore,
   type TobariTab,
 } from './stores/appStore';
+import { useAuthStore } from './stores/authStore';
+import { useCurtainStore } from './stores/curtainStore';
+import { useMusubiStore } from './stores/musubiStore';
 import { applyThemeToDocument, useThemeStore } from './stores/themeStore';
 
 function normalizePath(pathname: string): string {
@@ -25,13 +31,27 @@ function normalizePath(pathname: string): string {
   return trimmed === '' ? '/' : trimmed;
 }
 
-function isLegalPath(path: string): boolean {
+function isSpecialPath(path: string): boolean {
   return (
-    path === '/legal/terms' ||
-    path === '/legal/privacy' ||
-    path === '/legal/tokushoho' ||
-    path === '/legal/account-deletion'
+    path.startsWith('/legal/') ||
+    path.startsWith('/share/') ||
+    path === '/auth/callback'
   );
+}
+
+function extractSharePathSlug(path: string): string | null {
+  if (!path.startsWith('/share/')) {
+    return null;
+  }
+  const raw = path.slice('/share/'.length).trim();
+  if (raw === '' || raw.includes('/')) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export function App() {
@@ -43,6 +63,37 @@ export function App() {
   const setActiveTab = useAppStore((state) => state.setActiveTab);
   const completeOnboarding = useAppStore((state) => state.completeOnboarding);
   const closeOnboardingReplay = useAppStore((state) => state.closeOnboardingReplay);
+  const showToast = useAppStore((state) => state.showToast);
+
+  const authStatus = useAuthStore((state) => state.status);
+  const authUserId = useAuthStore((state) => state.user?.id ?? null);
+  const hydrateSession = useAuthStore((state) => state.hydrateSession);
+  const signInWithSessionRequest = useAuthStore((state) => state.signInWithSessionRequest);
+
+  const curtainState = useCurtainStore((state) => state.curtainState);
+  const batteryLevel = useCurtainStore((state) => state.batteryLevel);
+  const presetMessageCode = useCurtainStore((state) => state.presetMessageCode);
+  const restUntilIso = useCurtainStore((state) => state.restUntilIso);
+  const hydrateFromServerStatus = useCurtainStore((state) => state.hydrateFromServerStatus);
+
+  const loadMusubiAll = useMusubiStore((state) => state.loadAll);
+  const syncFromCurtainState = useMusubiStore((state) => state.syncFromCurtainState);
+  const resetMusubi = useMusubiStore((state) => state.reset);
+
+  const hydratedForUserRef = useRef<string | null>(null);
+  const [pendingCallbackToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    if (normalizePath(window.location.pathname) !== '/auth/callback') {
+      return null;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('token')?.trim() ?? '';
+    window.history.replaceState(null, '', '/musubi');
+    return token;
+  });
+  const callbackDispatchedRef = useRef(false);
 
   const [currentPath, setCurrentPath] = useState<string>(() =>
     typeof window === 'undefined' ? '/' : normalizePath(window.location.pathname),
@@ -53,10 +104,75 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
+    void hydrateSession();
+  }, [hydrateSession]);
+
+  useEffect(() => {
+    if (pendingCallbackToken === null || callbackDispatchedRef.current) {
+      return;
+    }
+    callbackDispatchedRef.current = true;
+    setActiveTab('musubi');
+
+    if (pendingCallbackToken === '') {
+      showToast('ログインリンクのトークンが見つかりませんでした。');
+      return;
+    }
+
+    void signInWithSessionRequest({ provider: 'email', token: pendingCallbackToken })
+      .then(() => {
+        showToast('ログインしました。');
+      })
+      .catch(() => {
+        showToast('ログインリンクが無効または期限切れです。もう一度送信してください。');
+      });
+  }, [pendingCallbackToken, setActiveTab, showToast, signInWithSessionRequest]);
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !authUserId) {
+      hydratedForUserRef.current = null;
+      resetMusubi();
+      return;
+    }
+    if (hydratedForUserRef.current === authUserId) {
+      return;
+    }
+    hydratedForUserRef.current = authUserId;
+    void loadMusubiAll().then((serverStatus) => {
+      if (serverStatus) {
+        hydrateFromServerStatus(serverStatus);
+      }
+    });
+  }, [authStatus, authUserId, loadMusubiAll, hydrateFromServerStatus, resetMusubi]);
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || !authUserId) {
+      return;
+    }
+    if (hydratedForUserRef.current !== authUserId) {
+      return;
+    }
+    void syncFromCurtainState({
+      curtain_state: curtainState,
+      battery_level: batteryLevel,
+      preset_message_code: presetMessageCode,
+      expected_return_at: restUntilIso,
+    });
+  }, [
+    authStatus,
+    authUserId,
+    curtainState,
+    batteryLevel,
+    presetMessageCode,
+    restUntilIso,
+    syncFromCurtainState,
+  ]);
+
+  useEffect(() => {
     const handlePopState = () => {
       const nextPath = normalizePath(window.location.pathname);
       setCurrentPath(nextPath);
-      if (!isLegalPath(nextPath)) {
+      if (!isSpecialPath(nextPath)) {
         setActiveTab(resolveTabFromPathname(nextPath));
       }
     };
@@ -73,7 +189,7 @@ export function App() {
         window.history.pushState(null, '', normalized);
         setCurrentPath(normalized);
       }
-      if (!isLegalPath(normalized)) {
+      if (!isSpecialPath(normalized)) {
         setActiveTab(resolveTabFromPathname(normalized));
       }
       window.scrollTo({ top: 0 });
@@ -94,50 +210,57 @@ export function App() {
     [currentPath, setActiveTab],
   );
 
-  if (currentPath === '/legal/terms') {
-    return <TermsPage onNavigate={navigatePath} />;
-  }
-  if (currentPath === '/legal/privacy') {
-    return <PrivacyPage onNavigate={navigatePath} />;
-  }
-  if (currentPath === '/legal/tokushoho') {
-    return <TokushohoPage onNavigate={navigatePath} />;
-  }
-  if (currentPath === '/legal/account-deletion') {
-    return <AccountDeletionPage onNavigate={navigatePath} />;
-  }
-
+  const shareSlug = extractSharePathSlug(currentPath);
   const showOnboarding = !onboardingCompleted || onboardingReplayOpen;
+
+  let pageContent: React.ReactNode;
+  if (currentPath === '/legal/terms') {
+    pageContent = <TermsPage onNavigate={navigatePath} />;
+  } else if (currentPath === '/legal/privacy') {
+    pageContent = <PrivacyPage onNavigate={navigatePath} />;
+  } else if (currentPath === '/legal/tokushoho') {
+    pageContent = <TokushohoPage onNavigate={navigatePath} />;
+  } else if (currentPath === '/legal/account-deletion') {
+    pageContent = <AccountDeletionPage onNavigate={navigatePath} />;
+  } else if (shareSlug !== null) {
+    pageContent = <PublicStatusPage shareSlug={shareSlug} onNavigatePath={navigatePath} />;
+  } else if (showOnboarding) {
+    pageContent = (
+      <OnboardingExperience
+        isReplay={onboardingCompleted && onboardingReplayOpen}
+        onComplete={() => {
+          if (onboardingReplayOpen) {
+            closeOnboardingReplay();
+          }
+          if (!onboardingCompleted) {
+            completeOnboarding();
+          }
+        }}
+      />
+    );
+  } else {
+    pageContent = (
+      <>
+        <TobariCurtainController />
+
+        <main className="mx-auto max-w-xl px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6">
+          {activeTab === 'filter' && <FilterTab onNavigatePath={navigatePath} />}
+          {activeTab === 'curtain' && <CurtainTab />}
+          {activeTab === 'musubi' && <MusubiTab onNavigatePath={navigatePath} />}
+        </main>
+
+        <BottomNav onSelectTab={handleSelectTab} />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-tobari-bg text-tobari-text-primary">
-      {showOnboarding ? (
-        <OnboardingExperience
-          isReplay={onboardingCompleted && onboardingReplayOpen}
-          onComplete={() => {
-            if (onboardingReplayOpen) {
-              closeOnboardingReplay();
-            }
-            if (!onboardingCompleted) {
-              completeOnboarding();
-            }
-          }}
-        />
-      ) : (
-        <>
-          <TobariCurtainController />
-
-          <main className="mx-auto max-w-xl px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-6">
-            {activeTab === 'filter' && <FilterTab onNavigatePath={navigatePath} />}
-            {activeTab === 'curtain' && <CurtainTab />}
-            {activeTab === 'musubi' && <MusubiTab onNavigatePath={navigatePath} />}
-          </main>
-
-          <BottomNav onSelectTab={handleSelectTab} />
-          <Toast />
-          <PlusBottomSheet />
-        </>
-      )}
+      {pageContent}
+      <Toast />
+      <PlusBottomSheet />
+      <AuthModal />
+      <AccountDeletionModal />
     </div>
   );
 }

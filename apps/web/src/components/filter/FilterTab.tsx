@@ -14,6 +14,7 @@ import {
   validateFilterImage,
 } from '../../lib/filterData';
 import { useAppStore } from '../../stores/appStore';
+import { useAuthStore } from '../../stores/authStore';
 import { useFilterStore } from '../../stores/filterStore';
 import { AiConsentModal } from './AiConsentModal';
 import { FilterInputSection } from './FilterInputSection';
@@ -29,6 +30,8 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
   const grantAiConsent = useAppStore((state) => state.grantAiConsent);
   const showToast = useAppStore((state) => state.showToast);
   const openPlusSheet = useAppStore((state) => state.openPlusSheet);
+  const authUserId = useAuthStore((state) => state.user?.id ?? null);
+  const syncTrialCountsFromQuota = useAuthStore((state) => state.syncTrialCountsFromQuota);
 
   const imageFile = useFilterStore((state) => state.imageFile);
   const imageName = useFilterStore((state) => state.imageName);
@@ -70,6 +73,7 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
       try {
         const nextQuota = await fetchQuota({ signal });
         setQuotaReady(nextQuota);
+        syncTrialCountsFromQuota(nextQuota);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           return;
@@ -77,7 +81,7 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
         setQuotaOffline();
       }
     },
-    [setQuotaLoading, setQuotaReady, setQuotaOffline],
+    [setQuotaLoading, setQuotaReady, setQuotaOffline, syncTrialCountsFromQuota],
   );
 
   useEffect(() => {
@@ -86,7 +90,7 @@ export function FilterTab({ onNavigatePath }: FilterTabProps) {
     return () => {
       controller.abort();
     };
-  }, [refreshQuota]);
+  }, [refreshQuota, authUserId]);
 
   useEffect(() => {
     const handlePageHide = () => {

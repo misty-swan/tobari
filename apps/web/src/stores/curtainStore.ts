@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 
-import type { CurtainState, PresetMessageCode } from '../api/types';
+import type {
+  CurtainState,
+  MyStatusResponse,
+  PresetMessageCode,
+} from '../api/types';
 import {
   computeExpectedReturnIso,
   type BatteryLevel,
@@ -89,6 +93,7 @@ interface CurtainStoreState extends PersistedCurtainSnapshot {
   setBatteryLevel: (level: BatteryLevel) => void;
   setPresetMessageCode: (code: PresetMessageCode) => void;
   setSanctuaryExpanded: (expanded: boolean) => void;
+  hydrateFromServerStatus: (status: MyStatusResponse) => void;
 }
 
 const initialSnapshot = readInitialCurtainSnapshot();
@@ -167,4 +172,18 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
     set(next);
   },
   setSanctuaryExpanded: (expanded) => set({ sanctuaryExpanded: expanded }),
+  hydrateFromServerStatus: (status) => {
+    const state = get();
+    const next: PersistedCurtainSnapshot = {
+      curtainState: status.curtain_state,
+      restDuration: state.restDuration,
+      restUntilIso: status.expected_return_at ?? null,
+      batteryLevel: isValidBattery(status.battery_level) ? status.battery_level : state.batteryLevel,
+      presetMessageCode: isValidPresetCode(status.preset_message_code)
+        ? status.preset_message_code
+        : state.presetMessageCode,
+    };
+    persistCurtainSnapshot(next);
+    set(next);
+  },
 }));

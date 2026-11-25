@@ -4,17 +4,28 @@ import {
   type SseErrorEventPayload,
 } from '../lib/sseParser.ts';
 import type {
+  AuthSessionRequest,
+  AuthSessionResponse,
+  CreateFollowingRequest,
   ErrorResponse,
   FilterStance,
+  FollowingListResponse,
+  FollowingStatusItem,
   HealthResponse,
+  MagicLinkRequest,
+  MyStatusResponse,
+  PublicStatusResponse,
   QuotaResponse,
   RefineRequest,
   RefineResponse,
+  RefreshTokenRequest,
   RelationshipInput,
+  RotateLinkResponse,
   SseDoneEvent,
   SseFilterResultEvent,
   SseMetaEvent,
   SseReplyResultEvent,
+  TobariStatusPayload,
 } from './types.ts';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:8080';
@@ -62,6 +73,14 @@ export interface FilterStreamCallbacks {
   onStreamError?: (event: SseErrorEventPayload) => void;
 }
 
+type RefreshTokenCallback = () => Promise<string | null>;
+
+let unauthorizedRefreshHandler: RefreshTokenCallback | null = null;
+
+export function setUnauthorizedRefreshHandler(handler: RefreshTokenCallback | null): void {
+  unauthorizedRefreshHandler = handler;
+}
+
 function resolveFetch(options?: ApiClientOptions): typeof fetch {
   return options?.fetchImpl ?? globalThis.fetch;
 }
@@ -83,6 +102,39 @@ function buildCallerHeaders(options?: ApiClientOptions): Record<string, string> 
   return {
     'X-Tobari-Device-Id': deviceId,
   };
+}
+
+function buildBearerHeaders(options?: ApiClientOptions): Record<string, string> {
+  const token =
+    options?.accessToken !== undefined ? options.accessToken : getAuthAccessToken();
+  if (!token || token.trim() === '') {
+    return {};
+  }
+  return {
+    Authorization: `Bearer ${token.trim()}`,
+  };
+}
+
+async function fetchWithAutoRefresh(
+  url: string,
+  buildInit: (overrideToken?: string) => RequestInit,
+  options?: ApiClientOptions,
+): Promise<Response> {
+  const fetchFn = resolveFetch(options);
+  let response = await fetchFn(url, buildInit());
+
+  if (
+    response.status === 401 &&
+    options?.accessToken === undefined &&
+    unauthorizedRefreshHandler !== null
+  ) {
+    const nextToken = await unauthorizedRefreshHandler();
+    if (nextToken && nextToken.trim() !== '') {
+      response = await fetchFn(url, buildInit(nextToken.trim()));
+    }
+  }
+
+  return response;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiRequestError> {
@@ -124,15 +176,20 @@ export async function fetchHealth(
 }
 
 export async function fetchQuota(options?: ApiClientOptions): Promise<QuotaResponse> {
-  const fetchFn = resolveFetch(options);
-  const response = await fetchFn(`${resolveBaseUrl(options)}/v1/tobari/quota`, {
-    method: 'GET',
-    headers: {
-      Accept: 'application/json',
-      ...buildCallerHeaders(options),
-    },
-    signal: options?.signal,
-  });
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/tobari/quota`,
+    (overrideToken) => ({
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildCallerHeaders(options)),
+      },
+      signal: options?.signal,
+    }),
+    options,
+  );
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -217,13 +274,60 @@ export async function refineTobariReply(
   payload: RefineRequest,
   options?: ApiClientOptions,
 ): Promise<RefineResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/tobari/refine`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildCallerHeaders(options)),
+      },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as RefineResponse;
+}
+
+export async function requestMagicLink(
+  payload: MagicLinkRequest,
+  options?: ApiClientOptions,
+): Promise<void> {
   const fetchFn = resolveFetch(options);
-  const response = await fetchFn(`${resolveBaseUrl(options)}/v1/tobari/refine`, {
+  const response = await fetchFn(`${resolveBaseUrl(options)}/v1/auth/magic-link`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
-      ...buildCallerHeaders(options),
+    },
+    body: JSON.stringify(payload),
+    signal: options?.signal,
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+}
+
+export async function createAuthSession(
+  payload: AuthSessionRequest,
+  options?: ApiClientOptions,
+): Promise<AuthSessionResponse> {
+  const fetchFn = resolveFetch(options);
+  const response = await fetchFn(`${resolveBaseUrl(options)}/v1/auth/session`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
     },
     body: JSON.stringify(payload),
     signal: options?.signal,
@@ -233,5 +337,249 @@ export async function refineTobariReply(
     throw await parseErrorResponse(response);
   }
 
-  return (await response.json()) as RefineResponse;
+  return (await response.json()) as AuthSessionResponse;
+}
+
+export async function refreshAuthSession(
+  payload: RefreshTokenRequest,
+  options?: ApiClientOptions,
+): Promise<AuthSessionResponse> {
+  const fetchFn = resolveFetch(options);
+  const response = await fetchFn(`${resolveBaseUrl(options)}/v1/auth/refresh`, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal: options?.signal,
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as AuthSessionResponse;
+}
+
+export async function logoutAuthSession(
+  payload: RefreshTokenRequest,
+  options?: ApiClientOptions,
+): Promise<void> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/auth/logout`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+}
+
+export async function deleteAccount(options?: ApiClientOptions): Promise<void> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/auth/me`,
+    (overrideToken) => ({
+      method: 'DELETE',
+      headers: {
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+}
+
+export async function fetchMyStatus(options?: ApiClientOptions): Promise<MyStatusResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/status/me`,
+    (overrideToken) => ({
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as MyStatusResponse;
+}
+
+export async function updateMyStatus(
+  payload: TobariStatusPayload,
+  options?: ApiClientOptions,
+): Promise<MyStatusResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/status/me`,
+    (overrideToken) => ({
+      method: 'PUT',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as MyStatusResponse;
+}
+
+export async function rotateShareLink(
+  options?: ApiClientOptions,
+): Promise<RotateLinkResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/status/me/rotate-link`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as RotateLinkResponse;
+}
+
+export async function fetchPublicStatus(
+  shareSlug: string,
+  options?: ApiClientOptions,
+): Promise<PublicStatusResponse> {
+  const fetchFn = resolveFetch(options);
+  const encodedSlug = encodeURIComponent(shareSlug.trim());
+  const response = await fetchFn(
+    `${resolveBaseUrl(options)}/v1/status/public/${encodedSlug}`,
+    {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+      },
+      signal: options?.signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as PublicStatusResponse;
+}
+
+export async function fetchFollowingList(
+  options?: ApiClientOptions,
+): Promise<FollowingListResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/status/following`,
+    (overrideToken) => ({
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as FollowingListResponse;
+}
+
+export async function createFollowing(
+  payload: CreateFollowingRequest,
+  options?: ApiClientOptions,
+): Promise<FollowingStatusItem> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/status/following`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as FollowingStatusItem;
+}
+
+export async function deleteFollowing(
+  id: string,
+  options?: ApiClientOptions,
+): Promise<void> {
+  const encodedId = encodeURIComponent(id.trim());
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/status/following/${encodedId}`,
+    (overrideToken) => ({
+      method: 'DELETE',
+      headers: {
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
 }

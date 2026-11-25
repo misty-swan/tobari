@@ -3,9 +3,21 @@ import test from 'node:test';
 
 import {
   ApiRequestError,
+  createAuthSession,
+  createFollowing,
+  deleteAccount,
+  deleteFollowing,
+  fetchMyStatus,
+  fetchPublicStatus,
   fetchQuota,
+  refreshAuthSession,
+  requestMagicLink,
+  rotateShareLink,
+  setUnauthorizedRefreshHandler,
   streamTobariFilter,
+  updateMyStatus,
 } from '../src/api/client.ts';
+import { setAuthAccessToken } from '../src/lib/deviceId.ts';
 import type { SseFilterResultEvent, SseMetaEvent, SseReplyResultEvent } from '../src/api/types.ts';
 
 test('fetchQuota attaches X-Tobari-Device-Id for guests and returns parsed quota', async () => {
@@ -168,4 +180,189 @@ test('streamTobariFilter throws ApiRequestError on pre-stream 429 QUOTA_EXCEEDED
       return true;
     },
   );
+});
+
+test('auth and musubi status client endpoints serialize and parse payloads properly', async () => {
+  const calls: Array<{ url: string; method: string; auth?: string; body?: string }> = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({
+      url,
+      method,
+      auth: headers.Authorization,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+
+    if (url.endsWith('/v1/auth/magic-link')) {
+      return new Response(null, { status: 202 });
+    }
+    if (url.endsWith('/v1/auth/session') || url.endsWith('/v1/auth/refresh')) {
+      return new Response(
+        JSON.stringify({
+          access_token: 'jwt_1',
+          refresh_token: 'rt_1',
+          token_type: 'Bearer',
+          expires_in: 900,
+          user: {
+            id: 'u_1',
+            auth_provider: 'email',
+            display_name: 'あおい',
+            plan_tier: 'free',
+            trial_hydrogen_remaining: 3,
+            trial_refine_remaining: 3,
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.endsWith('/v1/status/me') && (method === 'GET' || method === 'PUT')) {
+      return new Response(
+        JSON.stringify({
+          curtain_state: 'lowered',
+          battery_level: 2,
+          preset_message_code: 'quiet_night',
+          expected_return_at: null,
+          share_slug: 'AbCdEfGhIjKlMnOpQrStUvWx',
+          is_sharing_enabled: true,
+          follower_count: 1,
+          max_followers: 1,
+          updated_at: '2026-11-25T10:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.endsWith('/v1/status/me/rotate-link')) {
+      return new Response(
+        JSON.stringify({
+          share_slug: 'NewSlug1234567890AbCdEfGh',
+          revoked_follower_count: 1,
+          updated_at: '2026-11-25T10:05:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.includes('/v1/status/public/')) {
+      return new Response(
+        JSON.stringify({
+          display_name: 'あおい',
+          curtain_state: 'lowered',
+          battery_level: 2,
+          preset_message_code: 'quiet_night',
+          expected_return_at: null,
+          updated_at: '2026-11-25T10:00:00Z',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.endsWith('/v1/status/following') && method === 'POST') {
+      return new Response(
+        JSON.stringify({
+          id: 'f_1',
+          nickname: '友人',
+          display_name: 'あおい',
+          curtain_state: 'lowered',
+          battery_level: 2,
+          preset_message_code: 'quiet_night',
+          expected_return_at: null,
+          updated_at: '2026-11-25T10:00:00Z',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.includes('/v1/status/following/') && method === 'DELETE') {
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith('/v1/auth/me') && method === 'DELETE') {
+      return new Response(null, { status: 204 });
+    }
+
+    return new Response(null, { status: 404 });
+  };
+
+  const opts = { baseUrl: 'https://api.example.test', accessToken: 'jwt_1', fetchImpl: mockFetch };
+  await requestMagicLink({ email: 'user@example.com' }, opts);
+  const sess = await createAuthSession({ provider: 'email', token: 'tok' }, opts);
+  assert.equal(sess.user.id, 'u_1');
+  const refreshed = await refreshAuthSession({ refresh_token: 'rt_1' }, opts);
+  assert.equal(refreshed.access_token, 'jwt_1');
+
+  const myStatus = await fetchMyStatus(opts);
+  assert.equal(myStatus.share_slug, 'AbCdEfGhIjKlMnOpQrStUvWx');
+  await updateMyStatus(
+    {
+      curtain_state: 'lowered',
+      battery_level: 2,
+      preset_message_code: 'quiet_night',
+      is_sharing_enabled: true,
+    },
+    opts,
+  );
+  const rot = await rotateShareLink(opts);
+  assert.equal(rot.revoked_follower_count, 1);
+
+  const pub = await fetchPublicStatus('AbCdEfGhIjKlMnOpQrStUvWx', opts);
+  assert.equal(pub.display_name, 'あおい');
+  const created = await createFollowing(
+    { share_slug: 'AbCdEfGhIjKlMnOpQrStUvWx', nickname: '友人' },
+    opts,
+  );
+  assert.equal(created.id, 'f_1');
+  await deleteFollowing('f_1', opts);
+  await deleteAccount(opts);
+
+  assert.equal(calls.length, 10);
+  assert.equal(calls[3]?.auth, 'Bearer jwt_1');
+  assert.equal(calls[6]?.auth, undefined);
+});
+
+test('fetchWithAutoRefresh retries once with refreshed token on 401', async () => {
+  setAuthAccessToken('expired_jwt');
+  let refreshCalled = 0;
+  setUnauthorizedRefreshHandler(async () => {
+    refreshCalled += 1;
+    setAuthAccessToken('fresh_jwt');
+    return 'fresh_jwt';
+  });
+
+  const seenAuthHeaders: Array<string | undefined> = [];
+  const mockFetch: typeof fetch = async (_input, init) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    seenAuthHeaders.push(headers.Authorization);
+    if (headers.Authorization === 'Bearer expired_jwt') {
+      return new Response(JSON.stringify({ code: 'UNAUTHORIZED', message: 'expired' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        curtain_state: 'open',
+        battery_level: 3,
+        preset_message_code: 'available',
+        expected_return_at: null,
+        share_slug: 'AbCdEfGhIjKlMnOpQrStUvWx',
+        is_sharing_enabled: false,
+        follower_count: 0,
+        max_followers: 1,
+        updated_at: '2026-11-25T10:00:00Z',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+
+  try {
+    const res = await fetchMyStatus({
+      baseUrl: 'https://api.example.test',
+      fetchImpl: mockFetch,
+    });
+    assert.equal(refreshCalled, 1);
+    assert.deepEqual(seenAuthHeaders, ['Bearer expired_jwt', 'Bearer fresh_jwt']);
+    assert.equal(res.curtain_state, 'open');
+  } finally {
+    setUnauthorizedRefreshHandler(null);
+    setAuthAccessToken(null);
+  }
 });

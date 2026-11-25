@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 
 import { useAppStore, type PlusSheetReason } from '../../stores/appStore';
+import { useAuthStore } from '../../stores/authStore';
 
 const SILK_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
@@ -26,6 +27,8 @@ const REASON_HEADLINES: Record<PlusSheetReason, { title: string; subtitle: strin
 export function PlusBottomSheet() {
   const plusSheet = useAppStore((state) => state.plusSheet);
   const closePlusSheet = useAppStore((state) => state.closePlusSheet);
+  const authStatus = useAuthStore((state) => state.status);
+  const openAuthModal = useAuthStore((state) => state.openAuthModal);
 
   useEffect(() => {
     if (!plusSheet.open) {
@@ -94,15 +97,33 @@ export function PlusBottomSheet() {
               <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-tobari-text-secondary">
                 <li>・AI 濾過 ＆ 上位日本語モデルによる返信案が無制限（フェアユース規定あり）</li>
                 <li>・5種類のトーン微調整（短く／やんわり断る／さらに丁寧に等）が使い放題</li>
-                <li>・状態共有「結び」最大5名・着信風お暇タイマー（Week 4〜5 で順次解放）</li>
+                <li>・状態共有「結び」最大5名・着信風お暇タイマー（カスタムラベル保存対応）</li>
               </ul>
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
-              ※ アカウント登録・Web 決済は次フェーズ（Week 4〜5）で接続予定です。現在はゲスト状態のまま基本の帳・AI 濾過（1日3回）をお使いいただけます。
-            </p>
+            {authStatus !== 'authenticated' ? (
+              <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
+                ※ まずは無料アカウント登録いただくと、上位モデル『極』濾過3回＋トーン微調整3回のお試しと「結び」（1名）をすぐにお使いいただけます。Web 決済は次フェーズ（Week 5）で接続予定です。
+              </p>
+            ) : (
+              <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
+                ※ Web サブスクリプション決済（月額 580円 / 年額 4,800円）は次フェーズ（Week 5）で接続予定です。
+              </p>
+            )}
 
-            <div className="mt-5 flex justify-end">
+            <div className="mt-5 flex flex-wrap justify-end gap-2.5">
+              {authStatus !== 'authenticated' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    closePlusSheet();
+                    openAuthModal();
+                  }}
+                  className="cursor-pointer rounded-full border border-tobari-accent-plus/70 px-4 py-2.5 text-xs font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus"
+                >
+                  無料でアカウント登録（お試し3回）
+                </button>
+              )}
               <button
                 type="button"
                 onClick={closePlusSheet}
