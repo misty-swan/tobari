@@ -66,6 +66,7 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/healthz", get(routes::health::healthz))
+        .route("/health", get(routes::health::healthz))
         .route("/v1/auth/magic-link", post(routes::auth::post_magic_link))
         .route("/v1/auth/session", post(routes::auth::post_session))
         .route("/v1/auth/refresh", post(routes::auth::post_refresh))
