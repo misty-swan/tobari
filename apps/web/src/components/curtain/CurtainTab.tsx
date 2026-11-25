@@ -8,6 +8,7 @@ import {
 } from '../../lib/curtainData';
 import { useAppStore } from '../../stores/appStore';
 import { useCurtainStore } from '../../stores/curtainStore';
+import { OitomaTimerPanel } from '../oitoma/OitomaTimerPanel';
 import { MoonPhaseIcon } from './MoonPhaseIcon';
 
 export function CurtainTab() {
@@ -183,34 +184,23 @@ export function CurtainTab() {
         </div>
       </section>
 
-      {/* Shortcut to Filter + Quiet Oitoma Timer Preview */}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('filter')}
-          className="cursor-pointer rounded-3xl border border-tobari-border bg-tobari-surface p-5 text-left transition-colors hover:border-tobari-accent-plus"
-        >
-          <p className="text-[11px] tracking-[0.16em] text-tobari-accent-plus">FILTER · 濾過</p>
-          <p className="mt-1.5 font-serif text-base font-medium text-tobari-text-primary">
-            重たい連絡のトゲを漉す
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-tobari-text-secondary">
-            スクショや本文を預けて、事実だけの要約と角の立たない返事を整えます。
-          </p>
-        </button>
+      {/* Oitoma Timer */}
+      <OitomaTimerPanel />
 
-        <div className="rounded-3xl border border-tobari-border bg-tobari-surface-subtle p-5">
-          <p className="text-[11px] tracking-[0.16em] text-tobari-text-secondary">
-            COMING IN WEEK 4
-          </p>
-          <p className="mt-1.5 font-serif text-base font-medium text-tobari-text-primary">
-            お暇の支度（お暇タイマー）
-          </p>
-          <p className="mt-1 text-xs leading-relaxed text-tobari-text-secondary">
-            場から品格を保って抜けるための静かな予定通知は、次回マイルストーンで実装予定です。
-          </p>
-        </div>
-      </div>
+      {/* Shortcut to Filter */}
+      <button
+        type="button"
+        onClick={() => setActiveTab('filter')}
+        className="w-full cursor-pointer rounded-3xl border border-tobari-border bg-tobari-surface p-5 text-left transition-colors hover:border-tobari-accent-plus"
+      >
+        <p className="text-[11px] tracking-[0.16em] text-tobari-accent-plus">FILTER · 濾過</p>
+        <p className="mt-1.5 font-serif text-base font-medium text-tobari-text-primary">
+          重たい連絡のトゲを漉す
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-tobari-text-secondary">
+          スクショや本文を預けて、事実だけの要約と角の立たない返事を整えます。
+        </p>
+      </button>
     </div>
   );
 }

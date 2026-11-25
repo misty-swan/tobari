@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-25
-* **現在フェーズ**: Phase 1 — **Week 3 (M3) 実装完了**（iOS Safari / Android Chrome 実機タッチ確認は Open Items 参照） ／ 次：**Week 4 (M4)**
+* **現在フェーズ**: Phase 1 — **Week 4 (M4) 実装完了**（Apple/Google 実プロバイダ疎通・Resend 送信ドメイン設定は外部手続き完了後に実施） ／ 次：**Week 5 (M5)**
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -14,8 +14,8 @@
 | **Phase 1**<br>PWA 完成＆公開 | **M1**: 基盤・DB・CI/CD | Week 1 | **完了** | モノレポ、OpenAPI 型生成、Turso 初期スキーマ、Cloud Run/Pages 骨格、CI、法務ページ下書き |
 | | **M2**: コア AI ＆ クォータ | Week 2 | **完了** | Gemini ハイブリッド通信、2段階 SSE、フォールバック、日次／バースト制御 |
 | | **M3**: UX コア ＆ 濾過画面 | Week 3 | **完了** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル（実機確認は残課題） |
-| | **M4**: 認証・共有・お暇タイマー | Week 4 | **次に着手** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
-| | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | 未着手 | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
+| | **M4**: 認証・共有・お暇タイマー | Week 4 | **完了** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
+| | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **次に着手** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
 | | **M6**: 監査・最適化・**PWA 公開** | Week 6 | 未着手 | 零残存セキュリティ監査、Lighthouse 95+ 達成、本番デプロイ＆一般公開 |
 | **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
 | | **M8**: 共有拡張 ＆ ウィジェット | Week 8 | 未着手 | Share Extension / Intent、WidgetKit / Glance、Play クローズドテスト開始 |
@@ -58,7 +58,18 @@
 
 ---
 
-## 5. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
+## 5. Week 4（M4）完了項目チェックリスト
+
+* [x] Backend 認証系実装（`POST /v1/auth/magic-link` 反列挙 `202`・Resend／Dev Noop 送信抽象化、`POST /v1/auth/session` Apple/Google JWKS 検証・Magic Link 消費・初回登録お試し各 3 回付与・Apple `authorization_code` 交換＆AES-256-GCM 暗号化保存、`POST /v1/auth/refresh` トークンローテーション＆再利用検知、`POST /v1/auth/logout`、`DELETE /v1/auth/me` Apple `/auth/revoke` 実行後全テーブル物理削除）
+* [x] Backend 状態共有系実装（`GET/PUT /v1/status/me`、`POST /v1/status/me/rotate-link` 単一トランザクション `share_slug` 更新＋既存フォロワー即時絶縁、`GET /v1/status/public/{share_slug}`、`GET/POST /v1/status/following` 無料 1 名／有料 5 名双方向上限検証、`DELETE /v1/status/following/{id}`）
+* [x] Frontend 認証・削除 UI（Apple 4.8 同等配置・Google・Magic Link 認証モーダル、`/auth/callback` トークン処理、2 ステップアカウント削除モーダル＆OS 定期購読非自動解約注記、`/legal/account-deletion` Web 即時削除導線）
+* [x] Frontend 「結び」状態共有 UI（共有オン／オフ切替・リンク発行／再発行・コピー／共有、`FollowingStatusItem` 一覧・登録／静かな解除、認証不要公開ページ `/share/:slug`、帳開閉状態との自動同期）
+* [x] Frontend 「お暇タイマー」（無料：静かな予定通知／有料『帳・極』：独自デザイン着信風シミュレーション画面・カスタムラベルローカル保存、5分／15分／30分／時刻指定、控えめ Web Audio チャイム、PWA 前面待機仕様案内）
+* [x] Backend / Frontend 結合・単体検証（モック OIDC/Apple Revoke/Gemini を用いた新規登録 → お試し 3 回 → 状態共有 → `rotate-link` フォロワー失効 → `DELETE /v1/auth/me` 全削除の E2E テスト、`zero_retention_json_logging` 非漏洩検証、Web 20 単体テスト＋ビルド全件パス）
+
+---
+
+## 6. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
 
 | 項目 | 状態 | 構築済みリソース / メモ |
 |---|---|---|
@@ -73,19 +84,19 @@
 
 ---
 
-## 6. 公開前・既知の未解決事項（Open Items）
+## 7. 公開前・既知の未解決事項（Open Items）
 
 1. **特商法・問い合わせ先プレースホルダー入力**：公開前に `apps/web/src/pages/legal/legalData.ts` の 5 箇所の `【公開前要設定：...】`（`operatorName`, `representativeName`, `address`, `phone`, `contactEmail`）を実値へ更新する。
-2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
-3. **実機端末でのタッチ・ブラウザ疎通確認**：Week 3 の「導入 3 幕スワイプ」「上端スワイプ幕制御」「クリップボード画像貼り付け／コピー」の iOS Safari / Android Chrome 実機確認（開発環境のローカル CLI 環境には実機エミュレータが無いため未実施）。
+2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）および任意で `TOKEN_ENCRYPTION_KEY` を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
+3. **実機端末でのタッチ・ブラウザ疎通確認**：Week 3 の「導入 3 幕スワイプ」「上端スワイプ幕制御」「クリップボード画像貼り付け／コピー」および Week 4 の「お暇タイマー」「共有リンク」「Magic Link 遷移」の iOS Safari / Android Chrome 実機確認（開発環境のローカル CLI 環境には実機エミュレータが無いため未実施）。
+4. **外部 OAuth / メール配信の本番設定**：独自ドメイン確定後に `RESEND_API_KEY`・`APPLE_CLIENT_IDS` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PEM`・`GOOGLE_CLIENT_IDS` を設定し実プロバイダで疎通確認する。
 
 ---
 
-## 7. 次のアクション（Week 4: M4 — 認証・アカウント削除・ゆるい状態共有・お暇タイマー）
+## 8. 次のアクション（Week 5: M5 — Stripe Web 課金・フェアユース・Workbox PWA 完成）
 
-* [ ] Backend 認証系実装（`POST /v1/auth/magic-link`、`POST /v1/auth/session`、`POST /v1/auth/refresh`、`POST /v1/auth/logout`、`DELETE /v1/auth/me` ＆ Apple `/auth/revoke` 失効後物理削除）
-* [ ] Backend 状態共有系実装（`GET/PUT /v1/status/me`、`POST /v1/status/me/rotate-link` 単一トランザクション絶縁、`GET /v1/status/public/{share_slug}`、`GET/POST /v1/status/following`、`DELETE /v1/status/following/{id}`）
-* [ ] Frontend 認証・削除 UI（Apple / Google / Magic Link ログイン画面、2 ステップアカウント削除 UI と OS 定期購読非自動解約注記）
-* [ ] Frontend 「結び」状態共有 UI（共有リンク発行／再発行、公開ステータス閲覧 `/share/:slug`、フォロー登録／静かな解除）
-* [ ] Frontend 「お暇タイマー」（無料：静かな予定通知／有料：着信風独自シミュレーション UI・カスタムラベルローカル保存・PWA 前面待機仕様案内）
-* [ ] 新規登録 → お試し 3 回 → 状態共有 → `rotate-link` フォロワー失効 → `DELETE /v1/auth/me` 全削除の E2E 結合検証
+* [ ] Backend Stripe 課金系実装（`POST /v1/billing/checkout`、`POST /v1/billing/portal`、`POST /v1/webhooks/stripe` 署名検証＆`webhook_events` 冪等処理・`users.plan_tier` 再計算）
+* [ ] Backend 定期クリーンアップエンドポイントまたはジョブ構築（期限切れ `auth_challenges`・`refresh_tokens`・古い `guest_ip_buckets` の物理削除）
+* [ ] Backend フェアユース検証（日次 50 回／月次 500 回合算超過時のサイレント軽量モデル切替の結合テスト拡充）
+* [ ] Frontend 課金導線＆有料機能アンロック制御（`PlusBottomSheet` から Checkout／Portal 接続、着信風お暇タイマー・結び 5 名・幕テクスチャ／環境音）
+* [ ] Frontend `vite-plugin-pwa` (Workbox) 設定（`manifest.webmanifest`、オフライン App Shell、`/share-target` `POST` → `303` リダイレクト → `cache.delete()` 零残存、iOS `viewport-fit=cover` 調整）

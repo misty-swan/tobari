@@ -9,6 +9,7 @@ import { TobariCurtainController } from './components/curtain/TobariCurtainContr
 import { FilterTab } from './components/filter/FilterTab';
 import { BottomNav } from './components/layout/BottomNav';
 import { MusubiTab } from './components/musubi/MusubiTab';
+import { OitomaRuntimeOverlay } from './components/oitoma/OitomaRuntimeOverlay';
 import { OnboardingExperience } from './components/onboarding/OnboardingExperience';
 import { PublicStatusPage } from './pages/PublicStatusPage';
 import { AccountDeletionPage } from './pages/legal/AccountDeletionPage';
@@ -250,6 +251,7 @@ export function App() {
         </main>
 
         <BottomNav onSelectTab={handleSelectTab} />
+        <OitomaRuntimeOverlay />
       </>
     );
   }
