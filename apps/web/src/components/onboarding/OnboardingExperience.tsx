@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { shouldCommitCurtainToggle } from '../../lib/curtainData';
+import { getCurtainDragHint, shouldCommitCurtainToggle } from '../../lib/curtainData';
+import type { TobariTab } from '../../stores/appStore';
 import { useCurtainStore } from '../../stores/curtainStore';
+import { CurtainVeilSurface } from '../curtain/CurtainVeilSurface';
 import { MoonPhaseIcon } from '../curtain/MoonPhaseIcon';
 import { WashiTexture } from '../curtain/WashiTexture';
 
 interface OnboardingExperienceProps {
   isReplay?: boolean;
-  onComplete: () => void;
+  onComplete: (initialTab?: TobariTab) => void;
 }
 
 const ACT1_LINES = [
@@ -42,6 +44,7 @@ export function OnboardingExperience({
 
   const swipeAreaRef = useRef<HTMLElement | null>(null);
   const veilRef = useRef<HTMLDivElement | null>(null);
+  const act3DragHintRef = useRef<HTMLParagraphElement | null>(null);
   const dragRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -77,16 +80,23 @@ export function OnboardingExperience({
     setIsSwiping(false);
   }, [lowerCurtain]);
 
-  const applyVeilTransform = useCallback((progress: number) => {
-    const veil = veilRef.current;
-    if (!veil) {
-      return;
-    }
-    const clamped = Math.max(0, Math.min(1, progress));
-    const offsetPct = (-1 + clamped) * 100;
-    veil.style.transform = `translate3d(0, ${offsetPct.toFixed(2)}%, 0)`;
-    veil.style.opacity = clamped > 0.01 ? '1' : '0';
-  }, []);
+  const applyVeilTransform = useCallback(
+    (progress: number, velocity = 0, showDragHint = false) => {
+      const veil = veilRef.current;
+      if (!veil) {
+        return;
+      }
+      const clamped = Math.max(0, Math.min(1, progress));
+      const offsetPct = (-1 + clamped) * 100;
+      veil.style.transform = `translate3d(0, ${offsetPct.toFixed(2)}%, 0)`;
+      veil.style.opacity = clamped > 0.01 ? '1' : '0';
+
+      if (showDragHint && act3DragHintRef.current) {
+        act3DragHintRef.current.textContent = getCurtainDragHint(clamped, velocity, true);
+      }
+    },
+    [],
+  );
 
   const handleAct3PointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (act3Lowered || event.button > 0) {
@@ -136,7 +146,7 @@ export function OnboardingExperience({
     if (drag.rafId === null) {
       drag.rafId = window.requestAnimationFrame(() => {
         dragRef.current.rafId = null;
-        applyVeilTransform(dragRef.current.progress);
+        applyVeilTransform(dragRef.current.progress, dragRef.current.velocity, true);
       });
     }
   };
@@ -184,7 +194,7 @@ export function OnboardingExperience({
 
         <button
           type="button"
-          onClick={onComplete}
+          onClick={() => onComplete()}
           className="cursor-pointer rounded-full border border-[#EAE7E1]/20 bg-[#1B1F26]/80 px-3.5 py-1.5 text-xs text-[#EAE7E1] transition-colors hover:border-[#C8A878]"
         >
           {isReplay ? '閉じる' : 'スキップ'}
@@ -233,16 +243,19 @@ export function OnboardingExperience({
             key="act-2"
             className="tobari-fade-in relative flex flex-1 flex-col items-center justify-between overflow-hidden px-6 pt-6 pb-[max(2rem,env(safe-area-inset-bottom))]"
           >
-            {/* Ai-nezumi gradient and subtle top veil motif */}
+            {/* Ai-nezumi gradient and unified top curtain valance motif */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(45,62,84,0.34)_0%,rgba(17,19,23,0)_58%)]"
             />
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-20 border-b border-[#EAE7E1]/10 bg-[rgba(24,30,42,0.72)] backdrop-blur-md"
+              className="tobari-curtain-valance pointer-events-none absolute inset-x-0 top-0 h-20 overflow-hidden border-b border-[rgba(200,168,120,0.32)] bg-[rgba(24,30,42,0.78)] backdrop-blur-md"
             >
-              <WashiTexture className="text-[#EAE7E1]" />
+              <WashiTexture className="text-[#EAE7E1]" texture="washi" />
+              <div className="absolute inset-x-0 bottom-1.5 flex justify-center">
+                <span className="h-1 w-10 rounded-full bg-[#EAE7E1]/25" />
+              </div>
             </div>
 
             <div className="relative z-10 my-auto w-full max-w-lg space-y-6 pt-10">
@@ -316,18 +329,21 @@ export function OnboardingExperience({
 
             {/* Downward light guide before lowering */}
             {!act3Lowered && (
-              <div className="pointer-events-none absolute inset-x-0 top-6 z-10 flex flex-col items-center gap-2">
-                <div className="h-1 w-12 rounded-full bg-[#C8A878]/85" />
+              <div className="pointer-events-none absolute inset-x-0 top-5 z-10 flex flex-col items-center gap-2">
+                <div className="h-1.5 w-12 rounded-full bg-[#C8A878]/90" />
                 {!reducedMotion && (
-                  <div className="h-10 w-[2px] rounded-full bg-gradient-to-b from-[#C8A878] to-transparent opacity-80" />
+                  <div className="tobari-pull-cue h-9 w-[2px] rounded-full bg-gradient-to-b from-[#C8A878] to-transparent" />
                 )}
-                <p className="rounded-full bg-[#111317]/80 px-3.5 py-1 text-xs tracking-[0.08em] text-[#EAE7E1]">
-                  上端から下へスワイプして帳を下ろす
+                <p
+                  ref={act3DragHintRef}
+                  className="rounded-full border border-[#EAE7E1]/15 bg-[#111317]/88 px-4 py-1.5 text-xs tracking-[0.08em] text-[#EAE7E1]"
+                >
+                  {isSwiping ? 'さらに下へ引く…' : '上端から下へスワイプして帳を下ろす'}
                 </p>
               </div>
             )}
 
-            {/* 60fps swipeable translucent curtain veil */}
+            {/* 60fps swipeable translucent curtain veil unified with home sanctuary curtain */}
             <div
               ref={veilRef}
               style={{
@@ -335,33 +351,57 @@ export function OnboardingExperience({
                 opacity: act3Lowered ? 1 : 0,
                 transition: isSwiping
                   ? 'none'
-                  : 'transform var(--tobari-duration-curtain) var(--tobari-ease-silk), opacity var(--tobari-duration-standard) var(--tobari-ease-silk)',
+                  : 'transform var(--tobari-duration-curtain) var(--tobari-ease-curtain), opacity var(--tobari-duration-standard) var(--tobari-ease-silk)',
               }}
-              className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[rgba(24,30,42,0.88)] px-6 text-center backdrop-blur-[18px]"
+              className="pointer-events-none absolute inset-0 z-20 flex flex-col"
             >
-              <WashiTexture className="text-[#EAE7E1]" />
-              {act3Lowered && (
-                <div className="tobari-fade-in relative z-10 max-w-sm space-y-4">
-                  <p className="font-serif text-2xl font-medium tracking-[0.12em] text-[#EAE7E1]">
-                    帳が下りました。
-                  </p>
-                  <p className="text-sm leading-relaxed text-[#EAE7E1]/90">
-                    ここでは、急いで返事をしなくて大丈夫です。
-                  </p>
+              <CurtainVeilSurface
+                forceDark
+                texture="washi"
+                className="flex-1"
+                hemSlot={
+                  <div className="flex flex-col items-center gap-1 px-6 py-3">
+                    <span className="h-1.5 w-12 rounded-full bg-[#EAE7E1]/28" />
+                  </div>
+                }
+              >
+                <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+                  {act3Lowered && (
+                    <div className="tobari-fade-in relative z-10 max-w-sm space-y-4">
+                      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-[#EAE7E1]/20 bg-[#1B1F26]/75 text-[#C8A878]">
+                        <MoonPhaseIcon level={3} className="h-7 w-7" />
+                      </div>
+                      <p className="font-serif text-2xl font-medium tracking-[0.12em] text-[#EAE7E1]">
+                        帳が下りました。
+                      </p>
+                      <p className="text-sm leading-relaxed text-[#EAE7E1]/90">
+                        ここでは、急いで返事をしなくて大丈夫です。
+                      </p>
+                    </div>
+                  )}
                 </div>
-              )}
+              </CurtainVeilSurface>
             </div>
 
             {/* Bottom controls (accessible button + finish CTA) */}
-            <div className="relative z-30 flex w-full max-w-md justify-center pt-4">
+            <div className="relative z-30 flex w-full max-w-md flex-wrap justify-center gap-2.5 pt-4">
               {act3Lowered ? (
-                <button
-                  type="button"
-                  onClick={onComplete}
-                  className="cursor-pointer rounded-full bg-[#C8A878] px-8 py-3 font-serif text-sm font-medium tracking-[0.1em] text-[#111317] shadow-lg transition-opacity hover:opacity-90"
-                >
-                  はじめる
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onComplete('curtain')}
+                    className="cursor-pointer rounded-full bg-[#C8A878] px-7 py-3 font-serif text-sm font-medium tracking-[0.1em] text-[#111317] shadow-lg transition-opacity hover:opacity-90"
+                  >
+                    ホーム（帳）へ進む
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onComplete('filter')}
+                    className="cursor-pointer rounded-full border border-[#EAE7E1]/30 bg-[#1B1F26]/90 px-5 py-3 text-xs font-medium tracking-[0.06em] text-[#EAE7E1] transition-colors hover:border-[#C8A878]"
+                  >
+                    さっそく連絡を「濾過」してみる
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

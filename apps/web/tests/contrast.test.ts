@@ -45,6 +45,7 @@ test('tokens.css color tokens stay synchronized with DARK_PALETTE and LIGHT_PALE
   assert.equal(darkVars['--tobari-btn-primary-text'], DARK_PALETTE.btnPrimaryText.toLowerCase());
   assert.equal(darkVars['--tobari-chip-active-bg'], DARK_PALETTE.chipActiveBg.toLowerCase());
   assert.equal(darkVars['--tobari-chip-active-text'], DARK_PALETTE.chipActiveText.toLowerCase());
+  assert.equal(darkVars['--tobari-curtain-hem-bg'], DARK_PALETTE.curtainHemBg.toLowerCase());
 
   assert.equal(lightVars['--tobari-bg'], LIGHT_PALETTE.bg.toLowerCase());
   assert.equal(lightVars['--tobari-surface'], LIGHT_PALETTE.surface.toLowerCase());
@@ -60,6 +61,7 @@ test('tokens.css color tokens stay synchronized with DARK_PALETTE and LIGHT_PALE
   assert.equal(lightVars['--tobari-btn-primary-text'], LIGHT_PALETTE.btnPrimaryText.toLowerCase());
   assert.equal(lightVars['--tobari-chip-active-bg'], LIGHT_PALETTE.chipActiveBg.toLowerCase());
   assert.equal(lightVars['--tobari-chip-active-text'], LIGHT_PALETTE.chipActiveText.toLowerCase());
+  assert.equal(lightVars['--tobari-curtain-hem-bg'], LIGHT_PALETTE.curtainHemBg.toLowerCase());
 });
 
 test('all dark and light mode foreground/background pairs meet WCAG AA (>= 4.5:1)', () => {

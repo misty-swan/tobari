@@ -8,27 +8,35 @@ interface WashiTextureProps {
 }
 
 /**
- * Subtle organic SVG curtain texture overlay (washi / silk / mist / rain_glass)
+ * Multi-layered organic SVG craft texture overlay (washi / silk / mist / rain_glass)
  * with zero external raster assets.
  */
 export function WashiTexture({ className = '', texture = 'washi' }: WashiTextureProps) {
   const patternId = useId();
+  const secondaryPatternId = useId();
   const gradientId = useId();
+  const secondaryGradientId = useId();
 
   if (texture === 'mist') {
     return (
       <svg
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 h-full w-full opacity-[0.14] ${className}`}
+        className={`pointer-events-none absolute inset-0 h-full w-full opacity-[0.18] ${className}`}
       >
         <defs>
-          <radialGradient id={gradientId} cx="35%" cy="30%" r="70%">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
-            <stop offset="55%" stopColor="currentColor" stopOpacity="0.06" />
+          <radialGradient id={gradientId} cx="32%" cy="26%" r="68%">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.28" />
+            <stop offset="52%" stopColor="currentColor" stopOpacity="0.08" />
             <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
           </radialGradient>
+          <linearGradient id={secondaryGradientId} x1="0%" y1="15%" x2="100%" y2="85%">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.02" />
+            <stop offset="48%" stopColor="currentColor" stopOpacity="0.14" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0.03" />
+          </linearGradient>
         </defs>
         <rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+        <rect width="100%" height="100%" fill={`url(#${secondaryGradientId})`} />
       </svg>
     );
   }
@@ -37,67 +45,108 @@ export function WashiTexture({ className = '', texture = 'washi' }: WashiTexture
     <svg
       aria-hidden="true"
       className={`pointer-events-none absolute inset-0 h-full w-full ${
-        texture === 'silk' ? 'opacity-[0.08]' : texture === 'rain_glass' ? 'opacity-[0.09]' : 'opacity-[0.06]'
+        texture === 'silk'
+          ? 'opacity-[0.12]'
+          : texture === 'rain_glass'
+            ? 'opacity-[0.13]'
+            : 'opacity-[0.11]'
       } ${className}`}
     >
       <defs>
         {texture === 'silk' && (
-          <pattern id={patternId} width="24" height="48" patternUnits="userSpaceOnUse">
-            <path
-              d="M4 0v48M12 0v48M20 0v48"
-              stroke="currentColor"
-              strokeWidth="0.55"
-              opacity="0.7"
-            />
-            <path
-              d="M0 16c8 2 16-2 24 0M0 36c8-2 16 2 24 0"
-              stroke="currentColor"
-              strokeWidth="0.4"
-              fill="none"
-              opacity="0.45"
-            />
-          </pattern>
+          <>
+            <pattern id={patternId} width="24" height="48" patternUnits="userSpaceOnUse">
+              <path
+                d="M3 0v48M9 0v48M15 0v48M21 0v48"
+                stroke="currentColor"
+                strokeWidth="0.45"
+                opacity="0.58"
+              />
+              <path
+                d="M0 12c6 2.5 18-2.5 24 0M0 36c6-2.5 18 2.5 24 0"
+                stroke="currentColor"
+                strokeWidth="0.4"
+                fill="none"
+                opacity="0.42"
+              />
+            </pattern>
+            <pattern id={secondaryPatternId} width="72" height="72" patternUnits="userSpaceOnUse">
+              <path
+                d="M-12 24L48 -12M-12 60L84 4M12 84L84 40"
+                stroke="currentColor"
+                strokeWidth="0.5"
+                opacity="0.22"
+              />
+            </pattern>
+          </>
         )}
 
         {texture === 'rain_glass' && (
-          <pattern id={patternId} width="96" height="120" patternUnits="userSpaceOnUse">
+          <pattern id={patternId} width="108" height="140" patternUnits="userSpaceOnUse">
             <path
-              d="M18 10v28M48 42v36M78 16v32M32 76v28M68 82v24"
+              d="M18 12v34M46 48v40M82 18v38M30 88v32M70 92v28M96 64v26"
               stroke="currentColor"
-              strokeWidth="0.7"
+              strokeWidth="0.65"
               strokeLinecap="round"
-              opacity="0.6"
+              opacity="0.52"
             />
-            <circle cx="18" cy="44" r="1.4" fill="currentColor" opacity="0.5" />
-            <circle cx="48" cy="84" r="1.2" fill="currentColor" opacity="0.45" />
-            <circle cx="78" cy="54" r="1.3" fill="currentColor" opacity="0.45" />
-            <circle cx="62" cy="24" r="0.9" fill="currentColor" opacity="0.35" />
+            <circle cx="18" cy="52" r="1.5" fill="currentColor" opacity="0.55" />
+            <circle cx="46" cy="94" r="1.35" fill="currentColor" opacity="0.48" />
+            <circle cx="82" cy="62" r="1.45" fill="currentColor" opacity="0.46" />
+            <circle cx="62" cy="24" r="0.95" fill="currentColor" opacity="0.38" />
+            <circle cx="96" cy="96" r="1.15" fill="currentColor" opacity="0.4" />
+            <circle cx="30" cy="126" r="1.1" fill="currentColor" opacity="0.36" />
           </pattern>
         )}
 
         {texture === 'washi' && (
-          <pattern id={patternId} width="120" height="120" patternUnits="userSpaceOnUse">
-            <path
-              d="M12 18c18-3 35 4 54 1M4 58c24 5 46-4 72 2M28 96c22-4 45 3 68-1"
-              stroke="currentColor"
-              strokeWidth="0.7"
-              fill="none"
-              strokeLinecap="round"
-            />
-            <path
-              d="M78 14c-6 18 5 36-2 54M24 34c4 16-3 33 2 48M98 62c-5 15 3 31-2 46"
-              stroke="currentColor"
-              strokeWidth="0.55"
-              fill="none"
-              strokeLinecap="round"
-              opacity="0.7"
-            />
-            <circle cx="44" cy="40" r="0.6" fill="currentColor" opacity="0.55" />
-            <circle cx="88" cy="84" r="0.55" fill="currentColor" opacity="0.45" />
-            <circle cx="16" cy="78" r="0.5" fill="currentColor" opacity="0.45" />
-          </pattern>
+          <>
+            {/* Fine su-no-me horizontal laid screen lines */}
+            <pattern id={secondaryPatternId} width="48" height="12" patternUnits="userSpaceOnUse">
+              <path
+                d="M0 3.5h48M0 9.5h48"
+                stroke="currentColor"
+                strokeWidth="0.35"
+                opacity="0.3"
+              />
+            </pattern>
+            {/* Organic curved kozo fibers & paper flecks */}
+            <pattern id={patternId} width="132" height="132" patternUnits="userSpaceOnUse">
+              <path
+                d="M10 20c20-4 38 5 58 1M6 66c26 5 48-5 76 2M26 108c24-4 48 4 74-1"
+                stroke="currentColor"
+                strokeWidth="0.72"
+                fill="none"
+                strokeLinecap="round"
+              />
+              <path
+                d="M84 14c-7 20 6 38-2 58M24 38c5 18-4 35 2 52M106 68c-6 17 4 33-2 50"
+                stroke="currentColor"
+                strokeWidth="0.58"
+                fill="none"
+                strokeLinecap="round"
+                opacity="0.74"
+              />
+              <path
+                d="M48 46c8-3 15 2 22-1M66 90c-9 3-17-2-25 2"
+                stroke="currentColor"
+                strokeWidth="0.48"
+                fill="none"
+                strokeLinecap="round"
+                opacity="0.52"
+              />
+              <circle cx="44" cy="40" r="0.65" fill="currentColor" opacity="0.55" />
+              <circle cx="92" cy="88" r="0.6" fill="currentColor" opacity="0.48" />
+              <circle cx="16" cy="84" r="0.55" fill="currentColor" opacity="0.45" />
+              <circle cx="116" cy="28" r="0.5" fill="currentColor" opacity="0.42" />
+            </pattern>
+          </>
         )}
       </defs>
+
+      {(texture === 'washi' || texture === 'silk') && (
+        <rect width="100%" height="100%" fill={`url(#${secondaryPatternId})`} />
+      )}
       <rect width="100%" height="100%" fill={`url(#${patternId})`} />
     </svg>
   );

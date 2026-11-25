@@ -5,6 +5,7 @@ import {
   computeExpectedReturnIso,
   formatExpectedReturnLabel,
   getBatteryOption,
+  getCurtainDragHint,
   getPresetMessageText,
   resolveEffectiveAmbientSound,
   resolveEffectiveCurtainTexture,
@@ -45,4 +46,11 @@ test('Plus-tier texture and ambient sound resolvers fall back cleanly for free u
   assert.equal(resolveEffectiveCurtainTexture('rain_glass', true), 'rain_glass');
   assert.equal(resolveEffectiveAmbientSound('night_rain', false), 'none');
   assert.equal(resolveEffectiveAmbientSound('quiet_bowl', true), 'quiet_bowl');
+});
+
+test('getCurtainDragHint reflects lowering and raising commit thresholds', () => {
+  assert.equal(getCurtainDragHint(0.18, 0, true), 'さらに下へ引く…');
+  assert.equal(getCurtainDragHint(0.4, 0, true), '手を離すと帳が下ります');
+  assert.equal(getCurtainDragHint(0.85, 0, false), 'さらに上へ押し上げる…');
+  assert.equal(getCurtainDragHint(0.55, 0, false), '手を離すと帳が上がります');
 });

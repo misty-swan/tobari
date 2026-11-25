@@ -433,12 +433,15 @@ export function App() {
     pageContent = (
       <OnboardingExperience
         isReplay={onboardingCompleted && onboardingReplayOpen}
-        onComplete={() => {
+        onComplete={(initialTab) => {
           if (onboardingReplayOpen) {
             closeOnboardingReplay();
           }
           if (!onboardingCompleted) {
             completeOnboarding();
+          }
+          if (initialTab) {
+            handleSelectTab(initialTab);
           }
         }}
       />

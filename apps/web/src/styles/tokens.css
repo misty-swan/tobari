@@ -19,6 +19,21 @@
   --tobari-border: rgba(234, 231, 225, 0.12);
   --tobari-border-strong: rgba(234, 231, 225, 0.24);
   --tobari-focus-ring: #c8a878;
+  --tobari-curtain-hem-bg: #151920;
+  --tobari-curtain-trim: rgba(200, 168, 120, 0.34);
+  --tobari-curtain-pleat: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.026) 0px,
+    rgba(255, 255, 255, 0.008) 38px,
+    rgba(0, 0, 0, 0.12) 84px,
+    rgba(255, 255, 255, 0.022) 132px
+  );
+  --tobari-curtain-glow: radial-gradient(
+    ellipse 85% 42% at 50% 0%,
+    rgba(126, 161, 178, 0.16),
+    transparent 72%
+  );
+  --tobari-curtain-shadow: 0 26px 56px rgba(0, 0, 0, 0.62), 0 6px 18px rgba(0, 0, 0, 0.4);
 }
 
 [data-theme='light'] {
@@ -41,14 +56,30 @@
   --tobari-border: rgba(31, 35, 41, 0.12);
   --tobari-border-strong: rgba(31, 35, 41, 0.24);
   --tobari-focus-ring: #365b6d;
+  --tobari-curtain-hem-bg: #f0ece2;
+  --tobari-curtain-trim: rgba(133, 98, 41, 0.3);
+  --tobari-curtain-pleat: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.42) 0px,
+    rgba(255, 255, 255, 0.08) 38px,
+    rgba(31, 35, 41, 0.035) 84px,
+    rgba(255, 255, 255, 0.36) 132px
+  );
+  --tobari-curtain-glow: radial-gradient(
+    ellipse 85% 42% at 50% 0%,
+    rgba(255, 255, 255, 0.65),
+    transparent 72%
+  );
+  --tobari-curtain-shadow: 0 22px 48px rgba(31, 35, 41, 0.16), 0 4px 14px rgba(31, 35, 41, 0.08);
 }
 
 :root {
   --tobari-font-serif: 'Shippori Mincho', 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
   --tobari-font-sans: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Yu Gothic', sans-serif;
   --tobari-ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --tobari-ease-curtain: cubic-bezier(0.19, 1, 0.22, 1);
   --tobari-duration-standard: 320ms;
-  --tobari-duration-curtain: 520ms;
+  --tobari-duration-curtain: 560ms;
 }
 
 @media (prefers-reduced-motion: reduce) {

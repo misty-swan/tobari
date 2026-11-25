@@ -164,3 +164,18 @@ export function shouldCommitCurtainToggle(
   }
   return clamped <= 0.66 || (velocityPxPerMs <= -0.45 && clamped <= 0.88);
 }
+
+/**
+ * Returns live tactile feedback text while dragging the curtain veil.
+ */
+export function getCurtainDragHint(
+  progress: number,
+  velocityPxPerMs: number,
+  isLoweringGesture: boolean,
+): string {
+  const willCommit = shouldCommitCurtainToggle(progress, velocityPxPerMs, isLoweringGesture);
+  if (isLoweringGesture) {
+    return willCommit ? '手を離すと帳が下ります' : 'さらに下へ引く…';
+  }
+  return willCommit ? '手を離すと帳が上がります' : 'さらに上へ押し上げる…';
+}

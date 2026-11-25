@@ -8,6 +8,7 @@ export interface ThemePalette {
   bg: string;
   surface: string;
   surfaceSubtle: string;
+  curtainHemBg: string;
   overlay: string;
   textPrimary: string;
   textSecondary: string;
@@ -25,6 +26,7 @@ export const DARK_PALETTE: ThemePalette = {
   bg: '#111317',
   surface: '#1b1f26',
   surfaceSubtle: '#151920',
+  curtainHemBg: '#151920',
   overlay: 'rgba(24, 30, 42, 0.86)',
   textPrimary: '#eae7e1',
   textSecondary: '#9499a3',
@@ -42,6 +44,7 @@ export const LIGHT_PALETTE: ThemePalette = {
   bg: '#f6f3ec',
   surface: '#ffffff',
   surfaceSubtle: '#f0ece2',
+  curtainHemBg: '#f0ece2',
   overlay: 'rgba(246, 243, 236, 0.88)',
   textPrimary: '#1f2329',
   textSecondary: '#5a606b',
@@ -144,6 +147,9 @@ export const WCAG_AA_PAIRS: readonly ContrastCheckPair[] = [
     bg: blendRgbaOverHex(DARK_PALETTE.overlay, DARK_PALETTE.surface),
     minimumRatio: 4.5,
   },
+  { label: 'dark: textPrimary on curtainHemBg', fg: DARK_PALETTE.textPrimary, bg: DARK_PALETTE.curtainHemBg, minimumRatio: 4.5 },
+  { label: 'dark: textSecondary on curtainHemBg', fg: DARK_PALETTE.textSecondary, bg: DARK_PALETTE.curtainHemBg, minimumRatio: 4.5 },
+  { label: 'dark: accentPlus on curtainHemBg', fg: DARK_PALETTE.accentPlus, bg: DARK_PALETTE.curtainHemBg, minimumRatio: 4.5 },
 
   // Light mode (昼の帳)
   { label: 'light: textPrimary on bg', fg: LIGHT_PALETTE.textPrimary, bg: LIGHT_PALETTE.bg, minimumRatio: 4.5 },
@@ -172,4 +178,7 @@ export const WCAG_AA_PAIRS: readonly ContrastCheckPair[] = [
     bg: blendRgbaOverHex(LIGHT_PALETTE.overlay, LIGHT_PALETTE.surface),
     minimumRatio: 4.5,
   },
+  { label: 'light: textPrimary on curtainHemBg', fg: LIGHT_PALETTE.textPrimary, bg: LIGHT_PALETTE.curtainHemBg, minimumRatio: 4.5 },
+  { label: 'light: textSecondary on curtainHemBg', fg: LIGHT_PALETTE.textSecondary, bg: LIGHT_PALETTE.curtainHemBg, minimumRatio: 4.5 },
+  { label: 'light: accentPlus on curtainHemBg', fg: LIGHT_PALETTE.accentPlus, bg: LIGHT_PALETTE.curtainHemBg, minimumRatio: 4.5 },
 ];

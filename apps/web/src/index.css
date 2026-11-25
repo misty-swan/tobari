@@ -80,6 +80,18 @@
   }
 }
 
+@keyframes tobari-pull-cue {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.68;
+  }
+  50% {
+    transform: translate3d(0, 3px, 0);
+    opacity: 1;
+  }
+}
+
 .tobari-fade-in {
   animation: tobari-fade-in var(--tobari-duration-standard) var(--tobari-ease-silk) both;
 }
@@ -88,9 +100,28 @@
   animation: tobari-toast-in 260ms var(--tobari-ease-silk) both;
 }
 
+.tobari-curtain-surface {
+  background-image: var(--tobari-curtain-glow), var(--tobari-curtain-pleat);
+}
+
+.tobari-curtain-hem {
+  background-color: var(--tobari-curtain-hem-bg);
+  border-top: 1px solid var(--tobari-curtain-trim);
+  box-shadow: var(--tobari-curtain-shadow);
+}
+
+.tobari-curtain-valance {
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
+}
+
+.tobari-pull-cue {
+  animation: tobari-pull-cue 2.8s var(--tobari-ease-silk) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tobari-fade-in,
-  .tobari-toast-in {
+  .tobari-toast-in,
+  .tobari-pull-cue {
     animation: none;
   }
 }
