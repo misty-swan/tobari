@@ -206,18 +206,32 @@ async fn zero_retention_json_logging_never_leaks_secrets_slug_email_or_body() {
         assert_eq!(res1.status(), StatusCode::OK);
 
         let res2 = app
+            .clone()
             .oneshot(
                 Request::builder()
-                    .method(Method::POST)
+                    .method(Method::GET)
                     .uri("/v1/status/public/secretShareSlugValue1234567890")
                     .header(header::AUTHORIZATION, "Bearer another-secret-token")
-                    .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-                    .body(Body::from("絶対に漏らしてはいけないメッセージ本文"))
+                    .body(Body::empty())
                     .expect("req2"),
             )
             .await
             .expect("res2");
         assert_eq!(res2.status(), StatusCode::NOT_FOUND);
+
+        let res3 = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/v1/unknown/secretShareSlugValue1234567890")
+                    .header(header::AUTHORIZATION, "Bearer another-secret-token")
+                    .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                    .body(Body::from("絶対に漏らしてはいけないメッセージ本文"))
+                    .expect("req3"),
+            )
+            .await
+            .expect("res3");
+        assert_eq!(res3.status(), StatusCode::NOT_FOUND);
     };
 
     run.with_subscriber(subscriber).await;
@@ -264,6 +278,17 @@ async fn zero_retention_json_logging_never_leaks_secrets_slug_email_or_body() {
             .get("latency_ms")
             .and_then(Value::as_u64)
             .is_some()
+    );
+
+    let public_status_entry = entries
+        .iter()
+        .find(|v| v.get("route").and_then(Value::as_str) == Some("/v1/status/public/{share_slug}"))
+        .expect("log entry for /v1/status/public/{share_slug}");
+    assert_eq!(
+        public_status_entry
+            .get("http_status")
+            .and_then(Value::as_u64),
+        Some(404)
     );
 
     let unmatched_entry = entries

@@ -70,6 +70,26 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/auth/logout", post(routes::auth::post_logout))
         .route("/v1/auth/me", delete(routes::auth::delete_me))
         .route(
+            "/v1/status/me",
+            get(routes::status::get_my_status).put(routes::status::put_my_status),
+        )
+        .route(
+            "/v1/status/me/rotate-link",
+            post(routes::status::post_rotate_link),
+        )
+        .route(
+            "/v1/status/public/{share_slug}",
+            get(routes::status::get_public_status),
+        )
+        .route(
+            "/v1/status/following",
+            get(routes::status::get_following_list).post(routes::status::post_following),
+        )
+        .route(
+            "/v1/status/following/{id}",
+            delete(routes::status::delete_following),
+        )
+        .route(
             "/v1/tobari/filter",
             post(routes::tobari::post_filter)
                 .layer(DefaultBodyLimit::max(image_prep::MAX_UPLOAD_BYTES)),

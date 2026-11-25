@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod health;
+pub mod status;
 pub mod tobari;
 
 use crate::error::ApiError;
