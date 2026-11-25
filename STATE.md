@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-25
-* **現在フェーズ**: Phase 1 — **Week 6 (M6) 実装・監査・最適化完了**（外部手続き・AI Studio クレジット補充・GitHub Actions 本番シークレット設定後に一般公開） ／ 次：**M6.5（UX・ビジュアル磨き込み）** → 公開作業 → Phase 2 Week 7 (M7)
+* **現在フェーズ**: Phase 1 — **Week 6.5 (M6.5) UX・ビジュアル磨き込み完了**（外部手続き・AI Studio クレジット補充・GitHub Actions 本番シークレット設定後に一般公開） ／ 次：公開作業 → Phase 2 Week 7 (M7)
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -17,7 +17,7 @@
 | | **M4**: 認証・共有・お暇タイマー | Week 4 | **完了** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
 | | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **完了** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
 | | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **監査・最適化完了（外部手続き後に一般公開）** | 零残存セキュリティ監査、Lighthouse 100 達成、Docker / Cloud Run / Pages デプロイ基盤構築 |
-| | **M6.5**: UX・ビジュアル磨き込み（公開前改善） | Week 6.5 | **次に着手** | 降りる帳のデザイン刷新（質感・光影・所作演出）、初見〜各タブの使い方導線・分かりやすさ改善 |
+| | **M6.5**: UX・ビジュアル磨き込み（公開前改善） | Week 6.5 | **完了** | 降りる帳のデザイン刷新（質感・光影・所作演出・導入第 3 幕統一）、初回〜各タブの使い方導線・サンプル体験改善 |
 | **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
 | | **M8**: 共有拡張 ＆ ウィジェット | Week 8 | 未着手 | Share Extension / Intent、WidgetKit / Glance、Play クローズドテスト開始 |
 | | **M9**: RevenueCat ＆ 審査対策完了 | Week 9 | 未着手 | アプリ内課金統合、Web 契約同期、Apple/Google ガイドライン全項目実機検証 |
@@ -99,6 +99,27 @@
   * ※ 実 Gemini API `gemini-3.5-flash-lite:generateContent` 呼び出しは Google AI Studio 側のプリペイドクレジット枯渇により **HTTP 402 `RESOURCE_EXHAUSTED`** が返却されたため、クレジット補充後にウォーム時実上流 1.5 秒以内テストを最終再計測する（未解決事項 #1）。
 * [x] **法務ページ公開設定対応**：`apps/web/src/pages/legal/legalData.ts` へ `VITE_LEGAL_*` 環境変数オーバーライドと未設定検出ヘルパー（`getMissingLegalMetaKeys`）を追加。実値投入は公開作業時に環境変数または直接編集で確定する。
 
+---
+
+## 7.5 Week 6.5（M6.5）完了項目チェックリスト ＆ 実測結果
+
+* [x] **① 降りる帳のデザイン刷新（ビジュアル・所作演出・導入第 3 幕との統一）**：
+  * `apps/web/src/styles/tokens.css`・`index.css`・`lib/contrast.ts` へ幕クラフト用トークン（`--tobari-curtain-hem-bg`・`--tobari-curtain-trim`・`--tobari-curtain-pleat`・`--tobari-curtain-glow`・`--tobari-curtain-shadow`・`--tobari-ease-curtain` `cubic-bezier(0.19, 1, 0.22, 1)`）を追加し、`夜の帳`／`昼の帳` 両モードの WCAG AA（4.5:1 以上）を自動テストで検証済み。
+  * `WashiTexture.tsx`（和紙の簀の目・楮繊維／絹織り／宵霞／雨硝子の多層 SVG 表現）および `MoonPhaseIcon.tsx`（天球儀風の補助リングと精緻な月相形状）を刷新。
+  * 共通コンポーネント `CurtainVeilSurface.tsx`（`framer-motion` 非依存で初期バンドル肥大化を回避）を新設し、`TobariCurtainController.tsx` の常設軒先バー（モバイル・デスクトップ共通の引き手、ドラッグ閾値ライブヒント、背景減光スクリム、重り裾縁と落ち影、静養の間レイアウト）と `OnboardingExperience.tsx` 第 2・第 3 幕の幕表現を統一。
+* [x] **② 利用導線・分かりやすさ改善（初見〜各タブ）**：
+  * `BottomNav.tsx` に 3 タブの平易な補助ラベル（`要約・返信案` / `静養・お暇` / `共有・設定`）を追加。
+  * `OnboardingExperience.tsx` 第 2 幕に 3 機能の要約カードを、第 3 幕完了時に `ホーム（帳）へ進む` と `さっそく連絡を「濾過」してみる` のクイックスタート導線を追加。
+  * `CurtainTab.tsx` 最上部に開閉・再表示可能な初回ガイド（`はじめての方へ — いまの気分に合わせて選べます`）を配置し、`濾過` ショートカットの優先配置・静養時間の統合・月相＆ひとことメモの意味補足を整理。
+  * `FilterInputSection.tsx` / `FilterTab.tsx` / `lib/filterData.ts` / `stores/filterStore.ts` に STEP 1→2→3 ガイド、空状態の 2 段階プレビュー、外部送信・回数消費なしの **1 タップサンプル 3 シナリオ**（`上司の急ぎ催促` / `友人の誘いを断る` / `取引先の日程調整`）を実装。
+  * `OitomaTimerPanel.tsx`（`お暇` の意味と 3 ステップ案内）および `MusubiTab.tsx`（`「結び」とは？` 3 ステップ図解・テーマ／再再生の補足）を改善。
+* [x] **M6.5 検証結果（品質・アクセシビリティ・性能）**：
+  * `pnpm check` 全通過：`check:api-types`・`tsc -b`・`eslint .`・Web 単体 **32 テスト**（`tests/contrast.test.ts`・`tests/curtainData.test.ts`・`tests/filterData.test.ts` のサンプル／`URL.revokeObjectURL` 零残存検証含む）・PWA ビルド（初期 JS `295.00 kB` / gzip `91.53 kB`、`framer-motion` 遅延分離維持）。
+  * Headless Chromium（モバイル `390×844`）による明暗両モード実描画確認および `axe-core` 全タブ監査（`curtain_dark` / `filter_sample_dark` / `musubi_dark` / `curtain_light`）で違反 **0 件**（閉じた幕への `inert` 付与・`<header>` ランドマーク・ライトモード副テキスト不透明度解消）。
+  * Headless Chromium 4G モバイル Lighthouse 再計測（`apps/web/src/main.tsx` の初回描画後フォント適用最適化含む）：
+    * `/`（導入・ホーム）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 754 ms**、LCP **754 ms**、TBT **0 ms**、CLS **0.0015**
+    * `/filter`（濾過）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 753 ms**、LCP **753 ms**、TBT **0 ms**、CLS **0.0015**
+
 ### Phase 1 Go / No-Go チェックリスト（ロードマップ第 6 節）
 
 | 判定項目 | 状態 | 根拠・補足 |
@@ -108,7 +129,7 @@
 | Stripe Checkout / Portal / Webhook 冪等性、およびフェアユース（日 50 / 月 500 合算）サイレント切替がテスト済み | **ロジック検証済み**（Stripe 本番／実決済疎通は Open Item #4） | `billing_and_cleanup_tests.rs` 全 5 テスト合格 |
 | Lighthouse Performance 95+、FCP 1.2 秒以内（4G 相当）、ウォーム SSE 第 1 段階 1.5 秒以内 | **Lighthouse 達成 / 実上流 SSE はクレジット補充待ち** | Lighthouse 100 / FCP 755ms 達成。リリース API 内パイプライン 3〜47ms。実 Gemini 推論は HTTP 402（クレジット補充後に再計測） |
 | 利用規約・プライバシーポリシー・特商法表記・アカウント削除導線が公開されている | **ページ実装・監査完了（公開前実値入力待ち）** | `/legal/*` 4 ページ実装済み、`legalData.ts` 環境変数対応済み（Open Item #2） |
-| 降りる帳のデザイン品質と利用導線の分かりやすさ（M6.5） | **未着手（次に実施）** | 実画面確認フィードバックに基づく帳ビジュアル刷新・初回＆各タブの使い方導線改善 |
+| 降りる帳のデザイン品質と利用導線の分かりやすさ（M6.5） | **実装・実ブラウザ明暗／Lighthouse 検証完了**（ユーザー最終確認は公開前チェック） | `CurtainVeilSurface` 刷新、初回〜各タブ導線＆1タップサンプル実装、明暗 `axe-core` 違反 0、Lighthouse 100 / FCP 754 ms |
 
 ---
 
@@ -140,6 +161,6 @@
 
 ## 10. 次のアクション
 
-* [ ] **M6.5（UX・ビジュアル磨き込み）**：① 降りる帳のデザイン刷新（和紙・布の質感・光影・縁・所作演出・静養画面レイアウト／導入第 3 幕との統一）、② 初見ユーザー向けに各機能（`濾過` / `帳` / `結び` / `お暇タイマー`）の目的・使い方・最初の一歩が直感的に分かる導線＆ガイド UI 改善
+* [x] **M6.5（UX・ビジュアル磨き込み）**：① 降りる帳のデザイン刷新（和紙・布の質感・光影・縁・所作演出・静養画面レイアウト／導入第 3 幕との統一）、② 初見ユーザー向けに各機能（`濾過` / `帳` / `結び` / `お暇タイマー`）の目的・使い方・最初の一歩が直感的に分かる導線＆ガイド UI 改善
 * [ ] **Phase 1 一般公開作業（外部手続き）**：AI Studio クレジット補充＆実上流 SSE 再計測、ドメイン・Cloudflare Pages・GitHub Actions Variables/Secrets 設定、`infra/setup-cloud-scheduler.sh` 実行、特商法実値設定、Stripe／OAuth 設定、実機 PWA 確認
 * [ ] **Week 7（M7）着手**：Capacitor 基盤（`ios/`, `android/`）、`@capacitor/haptics`、`@capacitor/local-notifications`、Sign in with Apple（4.8 同等配置・`authorization_code` 連携）＋ Google Sign-In ネイティブ認証の実装
