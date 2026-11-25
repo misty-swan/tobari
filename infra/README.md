@@ -33,6 +33,7 @@
 | `CORS_ALLOWED_ORIGINS` | `https://tobari.app` |
 | `CLOUDFLARE_PAGES_PROJECT` | `tobari-web`（未設定時は `deploy-web` が自動スキップ） |
 | `VITE_API_BASE_URL` | `https://api.tobari.app` |
+| `VITE_WEB_BILLING_ENABLED` | 無料先行公開時は未設定または `false`、Stripe 本番開通時に `true` |
 | `VITE_APPLE_CLIENT_ID` | Web 用 Apple Services ID（設定時） |
 | `VITE_GOOGLE_CLIENT_ID` | Web 用 Google OAuth Client ID（設定時） |
 | `VITE_LEGAL_EFFECTIVE_DATE` | `2026年11月25日` |

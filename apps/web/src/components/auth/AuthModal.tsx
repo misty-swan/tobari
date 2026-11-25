@@ -11,6 +11,9 @@ const SILK_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 const APPLE_CLIENT_ID = import.meta.env.VITE_APPLE_CLIENT_ID?.trim() ?? '';
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
+const WEB_OAUTH_ENABLED =
+  import.meta.env.VITE_WEB_OAUTH_ENABLED?.trim().toLowerCase() === 'true' &&
+  Boolean(APPLE_CLIENT_ID || GOOGLE_CLIENT_ID);
 
 export function AuthModal() {
   const reducedMotion = useReducedMotion();
@@ -175,42 +178,50 @@ export function AuthModal() {
               初回登録で上位モデル『極』濾過3回＋トーン微調整3回のお試しと、親しい相手への「結び」状態共有が解放されます。メッセージ本文や画像は登録後も一切保存されません。
             </p>
 
-            {/* Guideline 4.8: Equal visual prominence for Apple & Google sign-in */}
-            <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={handleAppleButton}
-                className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-tobari-border-strong bg-tobari-surface-subtle px-4 py-2.5 text-xs font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
-              >
-                <span aria-hidden="true" className="text-sm font-semibold">
-                  
-                </span>
-                <span>Apple で続ける</span>
-              </button>
+            {WEB_OAUTH_ENABLED ? (
+              <>
+                {/* Guideline 4.8: Equal visual prominence for Apple & Google sign-in */}
+                <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={handleAppleButton}
+                    className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-tobari-border-strong bg-tobari-surface-subtle px-4 py-2.5 text-xs font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
+                  >
+                    <span aria-hidden="true" className="text-sm font-semibold">
+                      
+                    </span>
+                    <span>Apple で続ける</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleGoogleButton}
-                className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-tobari-border-strong bg-tobari-surface-subtle px-4 py-2.5 text-xs font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
-              >
-                <span aria-hidden="true" className="font-serif text-sm font-semibold">
-                  G
-                </span>
-                <span>Google で続ける</span>
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    onClick={handleGoogleButton}
+                    className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-tobari-border-strong bg-tobari-surface-subtle px-4 py-2.5 text-xs font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
+                  >
+                    <span aria-hidden="true" className="font-serif text-sm font-semibold">
+                      G
+                    </span>
+                    <span>Google で続ける</span>
+                  </button>
+                </div>
 
-            {oauthNotice && (
-              <p className="mt-2.5 rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3.5 py-2.5 text-xs leading-relaxed text-tobari-text-secondary">
-                {oauthNotice}
+                {oauthNotice && (
+                  <p className="mt-2.5 rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3.5 py-2.5 text-xs leading-relaxed text-tobari-text-secondary">
+                    {oauthNotice}
+                  </p>
+                )}
+
+                <div className="my-5 flex items-center gap-3 text-[11px] text-tobari-text-secondary">
+                  <div className="h-px flex-1 bg-tobari-border" />
+                  <span>または メールリンク（パスワード不要）</span>
+                  <div className="h-px flex-1 bg-tobari-border" />
+                </div>
+              </>
+            ) : (
+              <p className="mt-4 mb-4 rounded-2xl border border-tobari-border bg-tobari-surface-subtle px-3.5 py-2.5 text-xs leading-relaxed text-tobari-text-secondary">
+                パスワード不要・メールに届くログイン用リンクで安全に始められます。
               </p>
             )}
-
-            <div className="my-5 flex items-center gap-3 text-[11px] text-tobari-text-secondary">
-              <div className="h-px flex-1 bg-tobari-border" />
-              <span>または メールリンク（パスワード不要）</span>
-              <div className="h-px flex-1 bg-tobari-border" />
-            </div>
 
             <form onSubmit={handleRequestMagicLink} className="space-y-3">
               <div>

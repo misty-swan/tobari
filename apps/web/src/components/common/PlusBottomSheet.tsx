@@ -13,6 +13,7 @@ import {
   buildBillingPortalReturnUrl,
   buildBillingSuccessUrl,
   isWebBillingAllowed,
+  isWebBillingCheckoutEnabled,
 } from '../../lib/billingData';
 import { useAppStore, type PlusSheetReason } from '../../stores/appStore';
 import { useAuthStore } from '../../stores/authStore';
@@ -75,6 +76,7 @@ export function PlusBottomSheet() {
   const isAuthenticated = authStatus === 'authenticated' && user !== null;
   const isPlus = user?.plan_tier === 'plus';
   const webBillingAllowed = isWebBillingAllowed();
+  const webCheckoutEnabled = isWebBillingCheckoutEnabled();
 
   const handleStartCheckout = async () => {
     if (submitting || typeof window === 'undefined') {
@@ -182,7 +184,7 @@ export function PlusBottomSheet() {
               </ul>
             </div>
 
-            {webBillingAllowed && !isPlus && (
+            {webBillingAllowed && webCheckoutEnabled && !isPlus && (
               <div className="mt-4 grid grid-cols-2 gap-2.5">
                 {BILLING_PLAN_OPTIONS.map((option) => {
                   const active = selectedInterval === option.interval;
@@ -217,7 +219,9 @@ export function PlusBottomSheet() {
 
             {!isAuthenticated ? (
               <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
-                ※ まずは無料アカウント登録いただくと、上位モデル『極』濾過3回＋トーン微調整3回のお試しと「結び」（1名）をすぐにお使いいただけます。ご契約もアカウント登録後に進めます。
+                {webCheckoutEnabled
+                  ? '※ まずは無料アカウント登録いただくと、上位モデル『極』濾過3回＋トーン微調整3回のお試しと「結び」（1名）をすぐにお使いいただけます。ご契約もアカウント登録後に進めます。'
+                  : '※ まずは無料アカウント登録いただくと、上位モデル『極』濾過3回＋トーン微調整3回のお試しと「結び」（1名）をすぐにお使いいただけます。有料プラン『帳・極』のお申し込みは現在準備中です。'}
               </p>
             ) : !webBillingAllowed ? (
               <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
@@ -226,6 +230,10 @@ export function PlusBottomSheet() {
             ) : isPlus ? (
               <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
                 『帳・極』のすべての機能が解放されています。プラン変更や解約は下のポータルから行えます。
+              </p>
+            ) : !webCheckoutEnabled ? (
+              <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
+                ※ 有料プラン『帳・極』のお申し込みは現在準備中です。公開準備が整い次第、こちらからご利用いただけるようになります。
               </p>
             ) : (
               <p className="mt-3 text-xs leading-relaxed text-tobari-text-secondary">
@@ -260,7 +268,7 @@ export function PlusBottomSheet() {
                 >
                   {submitting ? '移動中…' : '契約の確認・解約（ポータル）'}
                 </button>
-              ) : webBillingAllowed ? (
+              ) : webBillingAllowed && webCheckoutEnabled ? (
                 <button
                   type="button"
                   disabled={submitting}

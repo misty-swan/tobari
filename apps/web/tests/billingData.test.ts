@@ -7,6 +7,7 @@ import {
   buildBillingPortalReturnUrl,
   buildBillingSuccessUrl,
   isWebBillingAllowed,
+  isWebBillingCheckoutEnabled,
   parseBillingReturnParam,
 } from '../src/lib/billingData.ts';
 
@@ -36,4 +37,13 @@ test('isWebBillingAllowed blocks native Capacitor builds and allows web/PWA', ()
   assert.equal(isWebBillingAllowed({ Capacitor: { isNativePlatform: () => false } }), true);
   assert.equal(isWebBillingAllowed({ Capacitor: { isNativePlatform: () => true } }), false);
   assert.equal(BILLING_PLAN_OPTIONS.length, 2);
+});
+
+test('isWebBillingCheckoutEnabled stays disabled unless explicitly enabled', () => {
+  assert.equal(isWebBillingCheckoutEnabled({}), false);
+  assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: '' }), false);
+  assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: 'false' }), false);
+  assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: 'true' }), true);
+  assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: '1' }), true);
+  assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: ' TRUE ' }), true);
 });

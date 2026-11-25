@@ -44,6 +44,19 @@ export function isWebBillingAllowed(globalObj: unknown = globalThis): boolean {
   return true;
 }
 
+/**
+ * Controls whether Web Stripe Checkout & plan selection UI are enabled.
+ * Defaults to false so free-first launches do not hit unconfigured billing endpoints.
+ */
+export function isWebBillingCheckoutEnabled(
+  env: Record<string, string | undefined> = typeof import.meta !== 'undefined' && import.meta.env
+    ? (import.meta.env as Record<string, string | undefined>)
+    : {},
+): boolean {
+  const raw = env.VITE_WEB_BILLING_ENABLED?.trim().toLowerCase();
+  return raw === 'true' || raw === '1';
+}
+
 function normalizeOrigin(origin: string): string {
   return origin.replace(/\/+$/, '');
 }
