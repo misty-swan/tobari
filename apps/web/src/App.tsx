@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { fetchQuota } from './api/client';
+import { parseBillingReturnParam, type BillingReturnOutcome } from './lib/billingData';
+
 import { AccountDeletionModal } from './components/auth/AccountDeletionModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { PlusBottomSheet } from './components/common/PlusBottomSheet';
@@ -24,6 +27,7 @@ import {
 } from './stores/appStore';
 import { useAuthStore } from './stores/authStore';
 import { useCurtainStore } from './stores/curtainStore';
+import { useFilterStore } from './stores/filterStore';
 import { useMusubiStore } from './stores/musubiStore';
 import { applyThemeToDocument, useThemeStore } from './stores/themeStore';
 
@@ -70,6 +74,8 @@ export function App() {
   const authUserId = useAuthStore((state) => state.user?.id ?? null);
   const hydrateSession = useAuthStore((state) => state.hydrateSession);
   const signInWithSessionRequest = useAuthStore((state) => state.signInWithSessionRequest);
+  const syncTrialCountsFromQuota = useAuthStore((state) => state.syncTrialCountsFromQuota);
+  const setQuotaReady = useFilterStore((state) => state.setQuotaReady);
 
   const curtainState = useCurtainStore((state) => state.curtainState);
   const batteryLevel = useCurtainStore((state) => state.batteryLevel);
@@ -96,6 +102,21 @@ export function App() {
   });
   const callbackDispatchedRef = useRef(false);
 
+  const [pendingBillingOutcome] = useState<BillingReturnOutcome | null>(() => {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    const outcome = parseBillingReturnParam(window.location.search);
+    if (!outcome) {
+      return null;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('billing');
+    window.history.replaceState(null, '', url.pathname + url.search);
+    return outcome;
+  });
+  const billingHandledRef = useRef(false);
+
   const [currentPath, setCurrentPath] = useState<string>(() =>
     typeof window === 'undefined' ? '/' : normalizePath(window.location.pathname),
   );
@@ -107,6 +128,52 @@ export function App() {
   useEffect(() => {
     void hydrateSession();
   }, [hydrateSession]);
+
+  useEffect(() => {
+    if (pendingBillingOutcome === null || billingHandledRef.current) {
+      return;
+    }
+    billingHandledRef.current = true;
+    setActiveTab('musubi');
+
+    if (pendingBillingOutcome === 'canceled') {
+      showToast('お申し込みはキャンセルされました。');
+      return;
+    }
+
+    const syncBillingStatus = async () => {
+      await hydrateSession();
+      const quota = await fetchQuota().catch(() => null);
+      if (quota) {
+        setQuotaReady(quota);
+        syncTrialCountsFromQuota(quota);
+      }
+      await loadMusubiAll().catch(() => null);
+      return quota?.tier === 'plus';
+    };
+
+    if (pendingBillingOutcome === 'success') {
+      showToast('『帳・極』へようこそ。ご契約内容を反映しています…');
+      void syncBillingStatus().then((becamePlus) => {
+        if (!becamePlus) {
+          window.setTimeout(() => {
+            void syncBillingStatus();
+          }, 1500);
+        }
+      });
+    } else {
+      showToast('契約状況を確認しました。');
+      void syncBillingStatus();
+    }
+  }, [
+    pendingBillingOutcome,
+    setActiveTab,
+    showToast,
+    hydrateSession,
+    setQuotaReady,
+    syncTrialCountsFromQuota,
+    loadMusubiAll,
+  ]);
 
   useEffect(() => {
     if (pendingCallbackToken === null || callbackDispatchedRef.current) {

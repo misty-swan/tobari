@@ -6,6 +6,7 @@ import {
   RELATIONSHIP_CHIPS,
   STANCE_OPTIONS,
 } from '../../lib/filterData';
+import { useAppStore } from '../../stores/appStore';
 import { useFilterStore } from '../../stores/filterStore';
 
 interface FilterInputSectionProps {
@@ -39,6 +40,7 @@ export function FilterInputSection({
   const setRelationship = useFilterStore((state) => state.setRelationship);
   const setStance = useFilterStore((state) => state.setStance);
   const revokeImageOnly = useFilterStore((state) => state.revokeImageOnly);
+  const openPlusSheet = useAppStore((state) => state.openPlusSheet);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
@@ -97,9 +99,18 @@ export function FilterInputSection({
       </div>
 
       {quotaStatus === 'ready' && quota && quota.remaining_today === 0 && quota.tier !== 'plus' && (
-        <p className="mt-3 rounded-2xl border border-tobari-urgency-medium/45 bg-tobari-surface-subtle px-4 py-2.5 text-xs leading-relaxed text-tobari-text-secondary">
-          本日の無料濾過（3回）を使い切りました。{formatJstResetTime(quota.reset_at)} にリセットされます。
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-tobari-urgency-medium/45 bg-tobari-surface-subtle px-4 py-2.5 text-xs leading-relaxed text-tobari-text-secondary">
+          <span>
+            本日の無料濾過（3回）を使い切りました。{formatJstResetTime(quota.reset_at)} にリセットされます。
+          </span>
+          <button
+            type="button"
+            onClick={() => openPlusSheet('quota')}
+            className="shrink-0 cursor-pointer rounded-full border border-tobari-accent-plus/70 px-3 py-1 text-[11px] font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus"
+          >
+            帳・極を見る
+          </button>
+        </div>
       )}
 
       {/* Quick Input Actions: Clipboard 1-tap + Image Picker / Dropzone */}

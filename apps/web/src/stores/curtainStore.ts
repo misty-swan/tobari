@@ -7,11 +7,13 @@ import type {
 } from '../api/types';
 import {
   computeExpectedReturnIso,
+  type AmbientSoundId,
   type BatteryLevel,
+  type CurtainTextureId,
   type RestDuration,
 } from '../lib/curtainData';
 
-export type { BatteryLevel, RestDuration };
+export type { AmbientSoundId, BatteryLevel, CurtainTextureId, RestDuration };
 
 const CURTAIN_STORAGE_KEY = 'tobari:curtain-state';
 
@@ -21,6 +23,8 @@ interface PersistedCurtainSnapshot {
   restUntilIso: string | null;
   batteryLevel: BatteryLevel;
   presetMessageCode: PresetMessageCode;
+  curtainTexture: CurtainTextureId;
+  ambientSound: AmbientSoundId;
 }
 
 const DEFAULT_SNAPSHOT: PersistedCurtainSnapshot = {
@@ -29,6 +33,8 @@ const DEFAULT_SNAPSHOT: PersistedCurtainSnapshot = {
   restUntilIso: null,
   batteryLevel: 3,
   presetMessageCode: 'resting',
+  curtainTexture: 'washi',
+  ambientSound: 'none',
 };
 
 function isValidDuration(value: unknown): value is RestDuration {
@@ -46,6 +52,16 @@ function isValidPresetCode(value: unknown): value is PresetMessageCode {
     value === 'focusing' ||
     value === 'recharging' ||
     value === 'available'
+  );
+}
+
+function isValidCurtainTexture(value: unknown): value is CurtainTextureId {
+  return value === 'washi' || value === 'silk' || value === 'mist' || value === 'rain_glass';
+}
+
+function isValidAmbientSound(value: unknown): value is AmbientSoundId {
+  return (
+    value === 'none' || value === 'night_rain' || value === 'deep_wind' || value === 'quiet_bowl'
   );
 }
 
@@ -68,6 +84,10 @@ function readInitialCurtainSnapshot(): PersistedCurtainSnapshot {
       presetMessageCode: isValidPresetCode(parsed.presetMessageCode)
         ? parsed.presetMessageCode
         : 'resting',
+      curtainTexture: isValidCurtainTexture(parsed.curtainTexture)
+        ? parsed.curtainTexture
+        : 'washi',
+      ambientSound: isValidAmbientSound(parsed.ambientSound) ? parsed.ambientSound : 'none',
     };
   } catch {
     return DEFAULT_SNAPSHOT;
@@ -87,11 +107,15 @@ function persistCurtainSnapshot(snapshot: PersistedCurtainSnapshot): void {
 
 interface CurtainStoreState extends PersistedCurtainSnapshot {
   sanctuaryExpanded: boolean;
+  ambientPlaying: boolean;
   lowerCurtain: (options?: { expandSanctuary?: boolean; duration?: RestDuration }) => void;
   raiseCurtain: () => void;
   setRestDuration: (duration: RestDuration) => void;
   setBatteryLevel: (level: BatteryLevel) => void;
   setPresetMessageCode: (code: PresetMessageCode) => void;
+  setCurtainTexture: (texture: CurtainTextureId) => void;
+  setAmbientSound: (sound: AmbientSoundId) => void;
+  setAmbientPlaying: (playing: boolean) => void;
   setSanctuaryExpanded: (expanded: boolean) => void;
   hydrateFromServerStatus: (status: MyStatusResponse) => void;
 }
@@ -101,6 +125,7 @@ const initialSnapshot = readInitialCurtainSnapshot();
 export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
   ...initialSnapshot,
   sanctuaryExpanded: false,
+  ambientPlaying: false,
   lowerCurtain: (options) => {
     const state = get();
     const duration = options?.duration ?? state.restDuration;
@@ -112,6 +137,8 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
       restUntilIso: computeExpectedReturnIso(duration),
       batteryLevel: state.batteryLevel,
       presetMessageCode,
+      curtainTexture: state.curtainTexture,
+      ambientSound: state.ambientSound,
     };
     persistCurtainSnapshot(next);
     set({
@@ -127,11 +154,14 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
       restUntilIso: null,
       batteryLevel: state.batteryLevel,
       presetMessageCode: state.presetMessageCode === 'resting' ? 'available' : state.presetMessageCode,
+      curtainTexture: state.curtainTexture,
+      ambientSound: state.ambientSound,
     };
     persistCurtainSnapshot(next);
     set({
       ...next,
       sanctuaryExpanded: false,
+      ambientPlaying: false,
     });
   },
   setRestDuration: (duration) => {
@@ -143,6 +173,8 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
         state.curtainState === 'lowered' ? computeExpectedReturnIso(duration) : null,
       batteryLevel: state.batteryLevel,
       presetMessageCode: state.presetMessageCode,
+      curtainTexture: state.curtainTexture,
+      ambientSound: state.ambientSound,
     };
     persistCurtainSnapshot(next);
     set(next);
@@ -155,6 +187,8 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
       restUntilIso: state.restUntilIso,
       batteryLevel: level,
       presetMessageCode: state.presetMessageCode,
+      curtainTexture: state.curtainTexture,
+      ambientSound: state.ambientSound,
     };
     persistCurtainSnapshot(next);
     set(next);
@@ -167,10 +201,44 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
       restUntilIso: state.restUntilIso,
       batteryLevel: state.batteryLevel,
       presetMessageCode: code,
+      curtainTexture: state.curtainTexture,
+      ambientSound: state.ambientSound,
     };
     persistCurtainSnapshot(next);
     set(next);
   },
+  setCurtainTexture: (curtainTexture) => {
+    const state = get();
+    const next: PersistedCurtainSnapshot = {
+      curtainState: state.curtainState,
+      restDuration: state.restDuration,
+      restUntilIso: state.restUntilIso,
+      batteryLevel: state.batteryLevel,
+      presetMessageCode: state.presetMessageCode,
+      curtainTexture,
+      ambientSound: state.ambientSound,
+    };
+    persistCurtainSnapshot(next);
+    set(next);
+  },
+  setAmbientSound: (ambientSound) => {
+    const state = get();
+    const next: PersistedCurtainSnapshot = {
+      curtainState: state.curtainState,
+      restDuration: state.restDuration,
+      restUntilIso: state.restUntilIso,
+      batteryLevel: state.batteryLevel,
+      presetMessageCode: state.presetMessageCode,
+      curtainTexture: state.curtainTexture,
+      ambientSound,
+    };
+    persistCurtainSnapshot(next);
+    set({
+      ...next,
+      ambientPlaying: ambientSound === 'none' ? false : state.ambientPlaying,
+    });
+  },
+  setAmbientPlaying: (ambientPlaying) => set({ ambientPlaying }),
   setSanctuaryExpanded: (expanded) => set({ sanctuaryExpanded: expanded }),
   hydrateFromServerStatus: (status) => {
     const state = get();
@@ -182,6 +250,8 @@ export const useCurtainStore = create<CurtainStoreState>((set, get) => ({
       presetMessageCode: isValidPresetCode(status.preset_message_code)
         ? status.preset_message_code
         : state.presetMessageCode,
+      curtainTexture: state.curtainTexture,
+      ambientSound: state.ambientSound,
     };
     persistCurtainSnapshot(next);
     set(next);

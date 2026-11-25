@@ -35,6 +35,57 @@ export interface PresetMessageOption {
   text: string;
 }
 
+export type CurtainTextureId = 'washi' | 'silk' | 'mist' | 'rain_glass';
+export type AmbientSoundId = 'none' | 'night_rain' | 'deep_wind' | 'quiet_bowl';
+
+export interface CurtainTextureOption {
+  id: CurtainTextureId;
+  label: string;
+  description: string;
+  plusOnly: boolean;
+}
+
+export interface AmbientSoundOption {
+  id: AmbientSoundId;
+  label: string;
+  description: string;
+  plusOnly: boolean;
+}
+
+export const CURTAIN_TEXTURE_OPTIONS: readonly CurtainTextureOption[] = [
+  { id: 'washi', label: '生成り和紙', description: '標準の柔らかな和紙繊維', plusOnly: false },
+  { id: 'silk', label: '絹織り', description: '細やかな縦糸の静かな光沢', plusOnly: true },
+  { id: 'mist', label: '宵霞', description: '境界をぼかす淡い霞の揺らぎ', plusOnly: true },
+  { id: 'rain_glass', label: '雨硝子', description: '静かな雨粒を映す曇り硝子', plusOnly: true },
+];
+
+export const AMBIENT_SOUND_OPTIONS: readonly AmbientSoundOption[] = [
+  { id: 'none', label: '無音', description: '静寂のまま過ごす', plusOnly: false },
+  { id: 'night_rain', label: '夜雨', description: '遠くで降る穏やかな雨音', plusOnly: true },
+  { id: 'deep_wind', label: '深風', description: '深い呼吸を促す低い風音', plusOnly: true },
+  { id: 'quiet_bowl', label: '静鈴', description: '空間を整える静かな倍音', plusOnly: true },
+];
+
+export function resolveEffectiveCurtainTexture(
+  selected: CurtainTextureId,
+  isPlus: boolean,
+): CurtainTextureId {
+  if (!isPlus) {
+    return 'washi';
+  }
+  return CURTAIN_TEXTURE_OPTIONS.some((opt) => opt.id === selected) ? selected : 'washi';
+}
+
+export function resolveEffectiveAmbientSound(
+  selected: AmbientSoundId,
+  isPlus: boolean,
+): AmbientSoundId {
+  if (!isPlus) {
+    return 'none';
+  }
+  return AMBIENT_SOUND_OPTIONS.some((opt) => opt.id === selected) ? selected : 'none';
+}
+
 export const PRESET_MESSAGE_OPTIONS: readonly PresetMessageOption[] = [
   { code: 'resting', text: 'ただいま帳を下ろしています' },
   { code: 'quiet_night', text: '今夜は静かに過ごしています' },

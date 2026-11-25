@@ -1,12 +1,19 @@
 import {
+  AMBIENT_SOUND_OPTIONS,
   BATTERY_LEVEL_OPTIONS,
+  CURTAIN_TEXTURE_OPTIONS,
   formatExpectedReturnLabel,
   getBatteryOption,
   getPresetMessageText,
   PRESET_MESSAGE_OPTIONS,
+  resolveEffectiveAmbientSound,
+  resolveEffectiveCurtainTexture,
   REST_DURATION_OPTIONS,
+  type AmbientSoundId,
+  type CurtainTextureId,
 } from '../../lib/curtainData';
 import { useAppStore } from '../../stores/appStore';
+import { useAuthStore } from '../../stores/authStore';
 import { useCurtainStore } from '../../stores/curtainStore';
 import { OitomaTimerPanel } from '../oitoma/OitomaTimerPanel';
 import { MoonPhaseIcon } from './MoonPhaseIcon';
@@ -17,19 +24,53 @@ export function CurtainTab() {
   const restUntilIso = useCurtainStore((state) => state.restUntilIso);
   const batteryLevel = useCurtainStore((state) => state.batteryLevel);
   const presetMessageCode = useCurtainStore((state) => state.presetMessageCode);
+  const curtainTexture = useCurtainStore((state) => state.curtainTexture);
+  const ambientSound = useCurtainStore((state) => state.ambientSound);
+  const ambientPlaying = useCurtainStore((state) => state.ambientPlaying);
 
   const lowerCurtain = useCurtainStore((state) => state.lowerCurtain);
   const raiseCurtain = useCurtainStore((state) => state.raiseCurtain);
   const setRestDuration = useCurtainStore((state) => state.setRestDuration);
   const setBatteryLevel = useCurtainStore((state) => state.setBatteryLevel);
   const setPresetMessageCode = useCurtainStore((state) => state.setPresetMessageCode);
+  const setCurtainTexture = useCurtainStore((state) => state.setCurtainTexture);
+  const setAmbientSound = useCurtainStore((state) => state.setAmbientSound);
+  const setAmbientPlaying = useCurtainStore((state) => state.setAmbientPlaying);
 
   const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const openPlusSheet = useAppStore((state) => state.openPlusSheet);
+  const showToast = useAppStore((state) => state.showToast);
+  const isPlus = useAuthStore((state) => state.user?.plan_tier === 'plus');
 
   const isLowered = curtainState === 'lowered';
+  const effectiveTexture = resolveEffectiveCurtainTexture(curtainTexture, isPlus);
+  const effectiveSound = resolveEffectiveAmbientSound(ambientSound, isPlus);
   const batteryOption = getBatteryOption(batteryLevel);
   const presetText = getPresetMessageText(presetMessageCode);
   const expectedReturnLabel = formatExpectedReturnLabel(restUntilIso, restDuration);
+
+  const handleSelectTexture = (nextTexture: CurtainTextureId, plusOnly: boolean) => {
+    if (plusOnly && !isPlus) {
+      openPlusSheet('feature');
+      return;
+    }
+    setCurtainTexture(nextTexture);
+  };
+
+  const handleSelectAmbientSound = (nextSound: AmbientSoundId, plusOnly: boolean) => {
+    if (plusOnly && !isPlus) {
+      openPlusSheet('feature');
+      return;
+    }
+    setAmbientSound(nextSound);
+    if (nextSound === 'none') {
+      setAmbientPlaying(false);
+    } else if (curtainState === 'lowered') {
+      setAmbientPlaying(true);
+    } else {
+      showToast('帳を下ろすと環境音が再生できます。');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -181,6 +222,89 @@ export function CurtainTab() {
               </button>
             );
           })}
+        </div>
+      </section>
+
+      {/* Curtain Texture & Offline Ambient Sound (Tobari Plus Unlock) */}
+      <section className="rounded-3xl border border-tobari-border bg-tobari-surface p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif text-base font-medium tracking-[0.04em]">
+            幕の質感 ＆ 環境音
+          </h2>
+          <span className="text-[11px] text-tobari-accent-plus">
+            {isPlus ? '帳・極 解放済み（オフライン対応）' : '一部『帳・極』限定'}
+          </span>
+        </div>
+
+        <div className="mt-4">
+          <p className="text-xs font-medium text-tobari-text-secondary">幕のテクスチャ</p>
+          <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {CURTAIN_TEXTURE_OPTIONS.map((option) => {
+              const active = effectiveTexture === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectTexture(option.id, option.plusOnly)}
+                  className={`cursor-pointer rounded-2xl border px-3 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'border-tobari-accent-plus bg-tobari-chip-active-bg text-tobari-chip-active-text'
+                      : 'border-tobari-border bg-tobari-surface-subtle text-tobari-text-secondary hover:text-tobari-text-primary'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-medium">
+                    <span>{option.label}</span>
+                    {option.plusOnly && !isPlus && (
+                      <span className="text-[10px] text-tobari-accent-plus">極</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[11px] opacity-85">{option.description}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-tobari-text-secondary">静養中の環境音</p>
+            {isPlus && effectiveSound !== 'none' && isLowered && (
+              <button
+                type="button"
+                onClick={() => setAmbientPlaying(!ambientPlaying)}
+                className="cursor-pointer rounded-full border border-tobari-border-strong px-3 py-1 text-[11px] font-medium text-tobari-text-primary transition-colors hover:border-tobari-accent-plus"
+              >
+                {ambientPlaying ? '環境音を止める' : '環境音を鳴らす'}
+              </button>
+            )}
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {AMBIENT_SOUND_OPTIONS.map((option) => {
+              const active = effectiveSound === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectAmbientSound(option.id, option.plusOnly)}
+                  className={`cursor-pointer rounded-2xl border px-3 py-2.5 text-left transition-colors ${
+                    active
+                      ? 'border-tobari-accent-plus bg-tobari-chip-active-bg text-tobari-chip-active-text'
+                      : 'border-tobari-border bg-tobari-surface-subtle text-tobari-text-secondary hover:text-tobari-text-primary'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-medium">
+                    <span>{option.label}</span>
+                    {option.plusOnly && !isPlus && (
+                      <span className="text-[10px] text-tobari-accent-plus">極</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[11px] opacity-85">{option.description}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 

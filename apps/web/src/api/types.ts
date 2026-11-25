@@ -24,6 +24,11 @@ export type RefreshTokenRequest = components['schemas']['RefreshTokenRequest'];
 export type AuthSessionRequest = components['schemas']['AuthSessionRequest'];
 export type AuthSessionResponse = components['schemas']['AuthSessionResponse'];
 export type AuthUserSummary = components['schemas']['AuthUserSummary'];
+export type CheckoutRequest = components['schemas']['CheckoutRequest'];
+export type CheckoutResponse = components['schemas']['CheckoutResponse'];
+export type BillingPortalRequest = components['schemas']['BillingPortalRequest'];
+export type BillingPortalResponse = components['schemas']['BillingPortalResponse'];
+export type PlanInterval = CheckoutRequest['plan_interval'];
 
 export type RelationshipInput = NonNullable<
   paths['/v1/tobari/filter']['post']['requestBody']['content']['multipart/form-data']['relationship']

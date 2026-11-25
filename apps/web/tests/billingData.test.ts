@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  BILLING_PLAN_OPTIONS,
+  buildBillingCancelUrl,
+  buildBillingPortalReturnUrl,
+  buildBillingSuccessUrl,
+  isWebBillingAllowed,
+  parseBillingReturnParam,
+} from '../src/lib/billingData.ts';
+
+test('billing URL helpers build clean return paths and parse query outcomes', () => {
+  assert.equal(
+    buildBillingSuccessUrl('https://tobari.app/'),
+    'https://tobari.app/musubi?billing=success',
+  );
+  assert.equal(
+    buildBillingCancelUrl('https://tobari.app'),
+    'https://tobari.app/musubi?billing=canceled',
+  );
+  assert.equal(
+    buildBillingPortalReturnUrl('https://tobari.app'),
+    'https://tobari.app/musubi?billing=portal_return',
+  );
+
+  assert.equal(parseBillingReturnParam('?billing=success'), 'success');
+  assert.equal(parseBillingReturnParam('?billing=canceled&foo=1'), 'canceled');
+  assert.equal(parseBillingReturnParam('?billing=portal_return'), 'portal_return');
+  assert.equal(parseBillingReturnParam('?billing=unknown'), null);
+  assert.equal(parseBillingReturnParam(''), null);
+});
+
+test('isWebBillingAllowed blocks native Capacitor builds and allows web/PWA', () => {
+  assert.equal(isWebBillingAllowed({}), true);
+  assert.equal(isWebBillingAllowed({ Capacitor: { isNativePlatform: () => false } }), true);
+  assert.equal(isWebBillingAllowed({ Capacitor: { isNativePlatform: () => true } }), false);
+  assert.equal(BILLING_PLAN_OPTIONS.length, 2);
+});

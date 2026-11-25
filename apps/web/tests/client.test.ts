@@ -4,6 +4,8 @@ import test from 'node:test';
 import {
   ApiRequestError,
   createAuthSession,
+  createBillingCheckout,
+  createBillingPortal,
   createFollowing,
   deleteAccount,
   deleteFollowing,
@@ -365,4 +367,55 @@ test('fetchWithAutoRefresh retries once with refreshed token on 401', async () =
     setUnauthorizedRefreshHandler(null);
     setAuthAccessToken(null);
   }
+});
+
+test('createBillingCheckout and createBillingPortal serialize Bearer requests and parse URLs', async () => {
+  const seen: Array<{ url: string; method: string; auth?: string; body?: string }> = [];
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    seen.push({
+      url,
+      method: init?.method ?? 'GET',
+      auth: headers.Authorization,
+      body: typeof init?.body === 'string' ? init.body : undefined,
+    });
+
+    if (url.endsWith('/v1/billing/checkout')) {
+      return new Response(
+        JSON.stringify({ checkout_url: 'https://checkout.stripe.com/c/pay/cs_123' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url.endsWith('/v1/billing/portal')) {
+      return new Response(
+        JSON.stringify({ portal_url: 'https://billing.stripe.com/p/session/bps_123' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(null, { status: 404 });
+  };
+
+  const opts = { baseUrl: 'https://api.example.test', accessToken: 'jwt_plus', fetchImpl: mockFetch };
+  const checkout = await createBillingCheckout(
+    {
+      plan_interval: 'yearly',
+      success_url: 'https://tobari.app/musubi?billing=success',
+      cancel_url: 'https://tobari.app/musubi?billing=canceled',
+    },
+    opts,
+  );
+  assert.equal(checkout.checkout_url, 'https://checkout.stripe.com/c/pay/cs_123');
+
+  const portal = await createBillingPortal(
+    { return_url: 'https://tobari.app/musubi?billing=portal_return' },
+    opts,
+  );
+  assert.equal(portal.portal_url, 'https://billing.stripe.com/p/session/bps_123');
+
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0]?.auth, 'Bearer jwt_plus');
+  assert.match(seen[0]?.body ?? '', /"plan_interval":"yearly"/);
+  assert.equal(seen[1]?.auth, 'Bearer jwt_plus');
 });

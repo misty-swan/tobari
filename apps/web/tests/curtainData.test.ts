@@ -6,6 +6,8 @@ import {
   formatExpectedReturnLabel,
   getBatteryOption,
   getPresetMessageText,
+  resolveEffectiveAmbientSound,
+  resolveEffectiveCurtainTexture,
   shouldCommitCurtainToggle,
 } from '../src/lib/curtainData.ts';
 
@@ -36,4 +38,11 @@ test('computeExpectedReturnIso and helpers format rest duration, battery, and pr
   assert.equal(getBatteryOption(5).name, '満月');
   assert.equal(getPresetMessageText('resting'), 'ただいま帳を下ろしています');
   assert.equal(getPresetMessageText('quiet_night'), '今夜は静かに過ごしています');
+});
+
+test('Plus-tier texture and ambient sound resolvers fall back cleanly for free users', () => {
+  assert.equal(resolveEffectiveCurtainTexture('silk', false), 'washi');
+  assert.equal(resolveEffectiveCurtainTexture('rain_glass', true), 'rain_glass');
+  assert.equal(resolveEffectiveAmbientSound('night_rain', false), 'none');
+  assert.equal(resolveEffectiveAmbientSound('quiet_bowl', true), 'quiet_bowl');
 });

@@ -1,7 +1,8 @@
 import { useState, type FormEvent, type MouseEvent } from 'react';
 
-import { ApiRequestError, fetchHealth } from '../../api/client';
+import { ApiRequestError, createBillingPortal, fetchHealth } from '../../api/client';
 import type { HealthResponse } from '../../api/types';
+import { buildBillingPortalReturnUrl, isWebBillingAllowed } from '../../lib/billingData';
 import { getBatteryOption, getPresetMessageText, type BatteryLevel } from '../../lib/curtainData';
 import { copyTextToClipboard } from '../../lib/filterData';
 import {
@@ -90,6 +91,7 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
   const [followSlugInput, setFollowSlugInput] = useState('');
   const [followNicknameInput, setFollowNicknameInput] = useState('');
   const [followFormError, setFollowFormError] = useState<string | null>(null);
+  const [openingPortal, setOpeningPortal] = useState(false);
 
   const isAuthenticated = authStatus === 'authenticated' && user !== null;
   const shareUrl = myStatus ? buildShareUrl(myStatus.share_slug) : '';
@@ -182,6 +184,12 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
     event.preventDefault();
     setFollowFormError(null);
 
+    if (following.length >= maxFollowing && user?.plan_tier !== 'plus') {
+      openPlusSheet('feature');
+      setFollowFormError(`無料プランの「結び」登録上限（${maxFollowing}名）に達しています。`);
+      return;
+    }
+
     const slug = extractShareSlug(followSlugInput);
     if (!slug) {
       setFollowFormError('有効な共有リンク（/share/...）または共有コードを入力してください。');
@@ -226,6 +234,26 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
     await logout();
     resetMusubi();
     showToast('サインアウトしました。');
+  };
+
+  const handleOpenBillingPortal = async () => {
+    if (openingPortal || typeof window === 'undefined') {
+      return;
+    }
+    setOpeningPortal(true);
+    try {
+      const res = await createBillingPortal({
+        return_url: buildBillingPortalReturnUrl(window.location.origin),
+      });
+      window.location.assign(res.portal_url);
+    } catch (err) {
+      setOpeningPortal(false);
+      showToast(
+        err instanceof ApiRequestError
+          ? err.message
+          : '契約管理ポータルを開けませんでした。',
+      );
+    }
   };
 
   return (
@@ -316,13 +344,24 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => openPlusSheet('feature')}
-                  className="cursor-pointer rounded-full border border-tobari-accent-plus/60 bg-tobari-surface-subtle px-4 py-2 text-xs font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus"
-                >
-                  帳・極（Tobari Plus）について
-                </button>
+                {user.plan_tier === 'plus' && isWebBillingAllowed() ? (
+                  <button
+                    type="button"
+                    disabled={openingPortal}
+                    onClick={() => void handleOpenBillingPortal()}
+                    className="cursor-pointer rounded-full border border-tobari-accent-plus/60 bg-tobari-surface-subtle px-4 py-2 text-xs font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus disabled:opacity-50"
+                  >
+                    {openingPortal ? '移動中…' : '契約管理・解約（ポータル）'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openPlusSheet('feature')}
+                    className="cursor-pointer rounded-full border border-tobari-accent-plus/60 bg-tobari-surface-subtle px-4 py-2 text-xs font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus"
+                  >
+                    帳・極（Tobari Plus）について
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleLogout()}

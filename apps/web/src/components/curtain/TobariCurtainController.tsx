@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { startAmbientSound, stopAmbientSound } from '../../lib/ambientAudio';
 import {
+  AMBIENT_SOUND_OPTIONS,
   formatExpectedReturnLabel,
   getBatteryOption,
   getPresetMessageText,
+  resolveEffectiveAmbientSound,
+  resolveEffectiveCurtainTexture,
   REST_DURATION_OPTIONS,
   shouldCommitCurtainToggle,
 } from '../../lib/curtainData';
 import { useAppStore } from '../../stores/appStore';
+import { useAuthStore } from '../../stores/authStore';
 import { useCurtainStore } from '../../stores/curtainStore';
 import { MoonPhaseIcon } from './MoonPhaseIcon';
 import { WashiTexture } from './WashiTexture';
@@ -36,14 +41,21 @@ export function TobariCurtainController() {
   const restUntilIso = useCurtainStore((state) => state.restUntilIso);
   const batteryLevel = useCurtainStore((state) => state.batteryLevel);
   const presetMessageCode = useCurtainStore((state) => state.presetMessageCode);
+  const curtainTexture = useCurtainStore((state) => state.curtainTexture);
+  const ambientSound = useCurtainStore((state) => state.ambientSound);
+  const ambientPlaying = useCurtainStore((state) => state.ambientPlaying);
   const sanctuaryExpanded = useCurtainStore((state) => state.sanctuaryExpanded);
 
   const lowerCurtain = useCurtainStore((state) => state.lowerCurtain);
   const raiseCurtain = useCurtainStore((state) => state.raiseCurtain);
   const setRestDuration = useCurtainStore((state) => state.setRestDuration);
+  const setAmbientPlaying = useCurtainStore((state) => state.setAmbientPlaying);
   const setSanctuaryExpanded = useCurtainStore((state) => state.setSanctuaryExpanded);
 
   const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const isPlus = useAuthStore((state) => state.user?.plan_tier === 'plus');
+  const effectiveTexture = resolveEffectiveCurtainTexture(curtainTexture, isPlus);
+  const effectiveSound = resolveEffectiveAmbientSound(ambientSound, isPlus);
 
   const [isDragging, setIsDragging] = useState(false);
 
@@ -198,9 +210,25 @@ export function TobariCurtainController() {
     }
   };
 
+  useEffect(() => {
+    if (isPlus && curtainState === 'lowered' && ambientPlaying && effectiveSound !== 'none') {
+      startAmbientSound(effectiveSound);
+    } else {
+      stopAmbientSound();
+    }
+  }, [isPlus, curtainState, ambientPlaying, effectiveSound]);
+
+  useEffect(() => {
+    return () => {
+      stopAmbientSound();
+    };
+  }, []);
+
   const batteryOption = getBatteryOption(batteryLevel);
   const returnLabel = formatExpectedReturnLabel(restUntilIso, restDuration);
   const presetText = getPresetMessageText(presetMessageCode);
+  const soundLabel =
+    AMBIENT_SOUND_OPTIONS.find((item) => item.id === effectiveSound)?.label ?? '無音';
 
   const handleToggleTopButton = () => {
     if (curtainState === 'lowered') {
@@ -298,7 +326,7 @@ export function TobariCurtainController() {
           isOverlayOpen || isDragging ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        <WashiTexture className="text-tobari-text-primary" />
+        <WashiTexture className="text-tobari-text-primary" texture={effectiveTexture} />
 
         <div className="relative z-10 mx-auto flex w-full max-w-xl items-center justify-between px-6 pt-[max(1.5rem,env(safe-area-inset-top))]">
           <p className="text-xs tracking-[0.2em] text-tobari-text-secondary">
@@ -348,7 +376,16 @@ export function TobariCurtainController() {
             })}
           </div>
 
-          <div className="mt-7 flex w-full flex-col gap-2.5 sm:flex-row sm:justify-center">
+          <div className="mt-7 flex w-full flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:justify-center">
+            {isPlus && effectiveSound !== 'none' && (
+              <button
+                type="button"
+                onClick={() => setAmbientPlaying(!ambientPlaying)}
+                className="cursor-pointer rounded-full border border-tobari-accent-plus/70 bg-tobari-surface/80 px-5 py-2.5 text-xs font-medium text-tobari-accent-plus transition-colors hover:border-tobari-accent-plus"
+              >
+                {ambientPlaying ? `環境音（${soundLabel}）を止める` : `環境音（${soundLabel}）を鳴らす`}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

@@ -6,6 +6,10 @@ import {
 import type {
   AuthSessionRequest,
   AuthSessionResponse,
+  BillingPortalRequest,
+  BillingPortalResponse,
+  CheckoutRequest,
+  CheckoutResponse,
   CreateFollowingRequest,
   ErrorResponse,
   FilterStance,
@@ -582,4 +586,60 @@ export async function deleteFollowing(
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }
+}
+
+export async function createBillingCheckout(
+  payload: CheckoutRequest,
+  options?: ApiClientOptions,
+): Promise<CheckoutResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/billing/checkout`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as CheckoutResponse;
+}
+
+export async function createBillingPortal(
+  payload: BillingPortalRequest,
+  options?: ApiClientOptions,
+): Promise<BillingPortalResponse> {
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/billing/portal`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildBearerHeaders(options)),
+      },
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    }),
+    options,
+  );
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  return (await response.json()) as BillingPortalResponse;
 }
