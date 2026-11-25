@@ -1,11 +1,14 @@
 pub mod auth;
 pub mod clock;
 pub mod config;
+pub mod crypto;
 pub mod db;
 pub mod error;
 pub mod image_prep;
 pub mod llm;
+pub mod mailer;
 pub mod migrations;
+pub mod oauth;
 pub mod pipeline;
 pub mod quota;
 pub mod rate_limit;
@@ -18,7 +21,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, Method, header},
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
@@ -61,6 +64,11 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/healthz", get(routes::health::healthz))
+        .route("/v1/auth/magic-link", post(routes::auth::post_magic_link))
+        .route("/v1/auth/session", post(routes::auth::post_session))
+        .route("/v1/auth/refresh", post(routes::auth::post_refresh))
+        .route("/v1/auth/logout", post(routes::auth::post_logout))
+        .route("/v1/auth/me", delete(routes::auth::delete_me))
         .route(
             "/v1/tobari/filter",
             post(routes::tobari::post_filter)

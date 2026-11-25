@@ -14,6 +14,16 @@ pub const DEFAULT_GEMINI_PREMIUM_MODEL: &str = "gemini-4-hydrogen";
 pub const DEFAULT_STAGE2_TIMEOUT_MS: u64 = 12_000;
 pub const DEFAULT_SSE_KEEP_ALIVE_SECS: u64 = 15;
 pub const DEFAULT_BURST_LIMIT_PER_MINUTE: usize = 10;
+pub const DEFAULT_ACCESS_TOKEN_TTL_SECS: u64 = 900;
+pub const DEFAULT_REFRESH_TOKEN_TTL_SECS: u64 = 2_592_000;
+pub const DEFAULT_MAGIC_LINK_TTL_SECS: u64 = 900;
+pub const DEFAULT_APP_PUBLIC_URL: &str = "http://localhost:5173";
+pub const DEFAULT_APPLE_JWKS_URL: &str = "https://appleid.apple.com/auth/keys";
+pub const DEFAULT_APPLE_TOKEN_URL: &str = "https://appleid.apple.com/auth/token";
+pub const DEFAULT_APPLE_REVOKE_URL: &str = "https://appleid.apple.com/auth/revoke";
+pub const DEFAULT_GOOGLE_JWKS_URL: &str = "https://www.googleapis.com/oauth2/v3/certs";
+pub const DEFAULT_RESEND_API_BASE_URL: &str = "https://api.resend.com";
+pub const DEFAULT_MAGIC_LINK_FROM_EMAIL: &str = "帳 - tobari <noreply@tobari.app>";
 
 const DEV_DEFAULT_JWT_SECRET: &str = "tobari-dev-only-jwt-secret-replace-in-prod-32b";
 const DEV_DEFAULT_IP_HASH_SECRET: &str = "tobari-dev-only-ip-hash-secret-replace-in-prod";
@@ -128,12 +138,32 @@ pub struct AppConfig {
     pub stage2_timeout_ms: u64,
     pub sse_keep_alive_secs: u64,
     pub burst_limit_per_minute: usize,
+    pub access_token_ttl_secs: u64,
+    pub refresh_token_ttl_secs: u64,
+    pub magic_link_ttl_secs: u64,
+    pub app_public_url: String,
+    pub token_encryption_key: Option<Zeroizing<String>>,
+    pub apple_jwks_url: String,
+    pub apple_token_url: String,
+    pub apple_revoke_url: String,
+    pub apple_client_ids: Vec<String>,
+    pub apple_team_id: Option<String>,
+    pub apple_key_id: Option<String>,
+    pub apple_private_key_pem: Option<Zeroizing<String>>,
+    pub google_jwks_url: String,
+    pub google_client_ids: Vec<String>,
+    pub resend_api_key: Option<Zeroizing<String>>,
+    pub resend_api_base_url: String,
+    pub magic_link_from_email: String,
 }
 
 impl fmt::Debug for AppConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let redacted_db_token = self.database_auth_token.as_ref().map(|_| "[REDACTED]");
         let redacted_gemini_key = self.gemini_api_key.as_ref().map(|_| "[REDACTED]");
+        let redacted_enc_key = self.token_encryption_key.as_ref().map(|_| "[REDACTED]");
+        let redacted_apple_pem = self.apple_private_key_pem.as_ref().map(|_| "[REDACTED]");
+        let redacted_resend_key = self.resend_api_key.as_ref().map(|_| "[REDACTED]");
         f.debug_struct("AppConfig")
             .field("app_env", &self.app_env)
             .field("host", &self.host)
@@ -156,6 +186,23 @@ impl fmt::Debug for AppConfig {
             .field("stage2_timeout_ms", &self.stage2_timeout_ms)
             .field("sse_keep_alive_secs", &self.sse_keep_alive_secs)
             .field("burst_limit_per_minute", &self.burst_limit_per_minute)
+            .field("access_token_ttl_secs", &self.access_token_ttl_secs)
+            .field("refresh_token_ttl_secs", &self.refresh_token_ttl_secs)
+            .field("magic_link_ttl_secs", &self.magic_link_ttl_secs)
+            .field("app_public_url", &self.app_public_url)
+            .field("token_encryption_key", &redacted_enc_key)
+            .field("apple_jwks_url", &self.apple_jwks_url)
+            .field("apple_token_url", &self.apple_token_url)
+            .field("apple_revoke_url", &self.apple_revoke_url)
+            .field("apple_client_ids", &self.apple_client_ids)
+            .field("apple_team_id", &self.apple_team_id)
+            .field("apple_key_id", &self.apple_key_id)
+            .field("apple_private_key_pem", &redacted_apple_pem)
+            .field("google_jwks_url", &self.google_jwks_url)
+            .field("google_client_ids", &self.google_client_ids)
+            .field("resend_api_key", &redacted_resend_key)
+            .field("resend_api_base_url", &self.resend_api_base_url)
+            .field("magic_link_from_email", &self.magic_link_from_email)
             .finish()
     }
 }
@@ -254,6 +301,68 @@ impl AppConfig {
             None => DEFAULT_BURST_LIMIT_PER_MINUTE,
         };
 
+        let access_token_ttl_secs = match get("ACCESS_TOKEN_TTL_SECS") {
+            Some(raw) => parse_positive_u64("ACCESS_TOKEN_TTL_SECS", &raw)?,
+            None => DEFAULT_ACCESS_TOKEN_TTL_SECS,
+        };
+        let refresh_token_ttl_secs = match get("REFRESH_TOKEN_TTL_SECS") {
+            Some(raw) => parse_positive_u64("REFRESH_TOKEN_TTL_SECS", &raw)?,
+            None => DEFAULT_REFRESH_TOKEN_TTL_SECS,
+        };
+        let magic_link_ttl_secs = match get("MAGIC_LINK_TTL_SECS") {
+            Some(raw) => parse_positive_u64("MAGIC_LINK_TTL_SECS", &raw)?,
+            None => DEFAULT_MAGIC_LINK_TTL_SECS,
+        };
+        let app_public_url = get("APP_PUBLIC_URL")
+            .unwrap_or_else(|| DEFAULT_APP_PUBLIC_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("APP_PUBLIC_URL", &app_public_url)?;
+
+        let token_encryption_key = get("TOKEN_ENCRYPTION_KEY").map(Zeroizing::new);
+
+        let apple_jwks_url = get("APPLE_JWKS_URL")
+            .unwrap_or_else(|| DEFAULT_APPLE_JWKS_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("APPLE_JWKS_URL", &apple_jwks_url)?;
+
+        let apple_token_url = get("APPLE_TOKEN_URL")
+            .unwrap_or_else(|| DEFAULT_APPLE_TOKEN_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("APPLE_TOKEN_URL", &apple_token_url)?;
+
+        let apple_revoke_url = get("APPLE_REVOKE_URL")
+            .unwrap_or_else(|| DEFAULT_APPLE_REVOKE_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("APPLE_REVOKE_URL", &apple_revoke_url)?;
+
+        let apple_client_ids = parse_csv_list(get("APPLE_CLIENT_IDS").as_deref());
+        let apple_team_id = get("APPLE_TEAM_ID");
+        let apple_key_id = get("APPLE_KEY_ID");
+        let apple_private_key_pem =
+            get("APPLE_PRIVATE_KEY_PEM").map(|raw| Zeroizing::new(raw.replace("\\n", "\n")));
+
+        let google_jwks_url = get("GOOGLE_JWKS_URL")
+            .unwrap_or_else(|| DEFAULT_GOOGLE_JWKS_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("GOOGLE_JWKS_URL", &google_jwks_url)?;
+
+        let google_client_ids = parse_csv_list(get("GOOGLE_CLIENT_IDS").as_deref());
+
+        let resend_api_key = get("RESEND_API_KEY").map(Zeroizing::new);
+        let resend_api_base_url = get("RESEND_API_BASE_URL")
+            .unwrap_or_else(|| DEFAULT_RESEND_API_BASE_URL.to_owned())
+            .trim_end_matches('/')
+            .to_owned();
+        validate_http_url("RESEND_API_BASE_URL", &resend_api_base_url)?;
+
+        let magic_link_from_email = get("MAGIC_LINK_FROM_EMAIL")
+            .unwrap_or_else(|| DEFAULT_MAGIC_LINK_FROM_EMAIL.to_owned());
+
         Ok(Self {
             app_env,
             host,
@@ -273,7 +382,32 @@ impl AppConfig {
             stage2_timeout_ms,
             sse_keep_alive_secs,
             burst_limit_per_minute,
+            access_token_ttl_secs,
+            refresh_token_ttl_secs,
+            magic_link_ttl_secs,
+            app_public_url,
+            token_encryption_key,
+            apple_jwks_url,
+            apple_token_url,
+            apple_revoke_url,
+            apple_client_ids,
+            apple_team_id,
+            apple_key_id,
+            apple_private_key_pem,
+            google_jwks_url,
+            google_client_ids,
+            resend_api_key,
+            resend_api_base_url,
+            magic_link_from_email,
         })
+    }
+
+    /// Key material used for encrypting/decrypting stored Apple refresh tokens.
+    pub fn encryption_key_material(&self) -> &str {
+        self.token_encryption_key
+            .as_deref()
+            .map(String::as_str)
+            .unwrap_or(self.jwt_secret.as_str())
     }
 
     /// Enforce Gemini Paid Tier zero-retention policy and secret hygiene on startup.
@@ -316,6 +450,14 @@ impl AppConfig {
                     key: "IP_HASH_SECRET",
                 });
             }
+
+            if let Some(enc_key) = self.token_encryption_key.as_deref()
+                && (enc_key.len() < 32 || is_placeholder_secret(enc_key))
+            {
+                return Err(ConfigError::WeakSecret {
+                    key: "TOKEN_ENCRYPTION_KEY",
+                });
+            }
         } else if !self.gemini_paid_tier && self.gemini_api_key.is_some() {
             tracing::warn!(
                 event = "gemini_paid_tier_disabled_dev_only",
@@ -352,8 +494,47 @@ impl AppConfig {
             stage2_timeout_ms: DEFAULT_STAGE2_TIMEOUT_MS,
             sse_keep_alive_secs: DEFAULT_SSE_KEEP_ALIVE_SECS,
             burst_limit_per_minute: DEFAULT_BURST_LIMIT_PER_MINUTE,
+            access_token_ttl_secs: DEFAULT_ACCESS_TOKEN_TTL_SECS,
+            refresh_token_ttl_secs: DEFAULT_REFRESH_TOKEN_TTL_SECS,
+            magic_link_ttl_secs: DEFAULT_MAGIC_LINK_TTL_SECS,
+            app_public_url: DEFAULT_APP_PUBLIC_URL.to_owned(),
+            token_encryption_key: None,
+            apple_jwks_url: DEFAULT_APPLE_JWKS_URL.to_owned(),
+            apple_token_url: DEFAULT_APPLE_TOKEN_URL.to_owned(),
+            apple_revoke_url: DEFAULT_APPLE_REVOKE_URL.to_owned(),
+            apple_client_ids: Vec::new(),
+            apple_team_id: None,
+            apple_key_id: None,
+            apple_private_key_pem: None,
+            google_jwks_url: DEFAULT_GOOGLE_JWKS_URL.to_owned(),
+            google_client_ids: Vec::new(),
+            resend_api_key: None,
+            resend_api_base_url: DEFAULT_RESEND_API_BASE_URL.to_owned(),
+            magic_link_from_email: DEFAULT_MAGIC_LINK_FROM_EMAIL.to_owned(),
         }
     }
+}
+
+fn validate_http_url(key: &'static str, value: &str) -> Result<(), ConfigError> {
+    if !value.starts_with("https://") && !value.starts_with("http://") {
+        return Err(ConfigError::InvalidUrl {
+            key,
+            message: "must start with http:// or https://",
+        });
+    }
+    Ok(())
+}
+
+fn parse_csv_list(raw: Option<&str>) -> Vec<String> {
+    raw.map(|value| {
+        value
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn is_placeholder_secret(value: &str) -> bool {

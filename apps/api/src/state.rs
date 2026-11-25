@@ -8,6 +8,8 @@ use crate::{
         LlmProvider,
         gemini::{GeminiFlashLiteClient, GeminiHydrogenClient},
     },
+    mailer::{EmailSender, NoopDevEmailSender, ResendEmailSender},
+    oauth::OidcClient,
     rate_limit::BurstRateLimiter,
 };
 
@@ -20,6 +22,8 @@ pub struct AppState {
     pub hydrogen: Arc<dyn LlmProvider>,
     pub burst_limiter: Arc<BurstRateLimiter>,
     pub clock: Arc<dyn Clock>,
+    pub oauth: Arc<OidcClient>,
+    pub mailer: Arc<dyn EmailSender>,
 }
 
 impl AppState {
@@ -29,6 +33,11 @@ impl AppState {
         let hydrogen: Arc<dyn LlmProvider> = Arc::new(GeminiHydrogenClient::from_config(&config));
         let burst_limiter = Arc::new(BurstRateLimiter::new(config.burst_limit_per_minute));
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let oauth = Arc::new(OidcClient::new());
+        let mailer: Arc<dyn EmailSender> = match ResendEmailSender::from_config(&config) {
+            Some(sender) => Arc::new(sender),
+            None => Arc::new(NoopDevEmailSender),
+        };
         Self {
             db,
             config,
@@ -36,6 +45,8 @@ impl AppState {
             hydrogen,
             burst_limiter,
             clock,
+            oauth,
+            mailer,
         }
     }
 
@@ -55,6 +66,11 @@ impl AppState {
         clock: Arc<dyn Clock>,
     ) -> Self {
         let burst_limiter = Arc::new(BurstRateLimiter::new(config.burst_limit_per_minute));
+        let oauth = Arc::new(OidcClient::new());
+        let mailer: Arc<dyn EmailSender> = match ResendEmailSender::from_config(&config) {
+            Some(sender) => Arc::new(sender),
+            None => Arc::new(NoopDevEmailSender),
+        };
         Self {
             db,
             config,
@@ -62,6 +78,14 @@ impl AppState {
             hydrogen,
             burst_limiter,
             clock,
+            oauth,
+            mailer,
         }
+    }
+
+    /// Override the email sender (useful for deterministic Magic Link tests).
+    pub fn with_mailer(mut self, mailer: Arc<dyn EmailSender>) -> Self {
+        self.mailer = mailer;
+        self
     }
 }

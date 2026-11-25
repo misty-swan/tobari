@@ -45,6 +45,91 @@ impl JstPeriod {
     }
 }
 
+/// Format a Unix epoch second as UTC ISO-8601 `YYYY-MM-DDTHH:MM:SS.000Z`
+/// matching SQLite's `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')` lexical format.
+pub fn format_utc_iso8601(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(SECS_PER_DAY);
+    let secs_of_day = unix_secs.rem_euclid(SECS_PER_DAY);
+    let (year, month, day) = civil_from_days(days);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.000Z")
+}
+
+/// Validate an optional ISO-8601 UTC / offset timestamp string.
+pub fn is_valid_iso8601_timestamp(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.len() < 20 || trimmed.len() > 35 {
+        return false;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || (bytes.get(10) != Some(&b'T') && bytes.get(10) != Some(&b't'))
+        || bytes.get(13) != Some(&b':')
+        || bytes.get(16) != Some(&b':')
+    {
+        return false;
+    }
+
+    let Ok(year) = trimmed[0..4].parse::<i32>() else {
+        return false;
+    };
+    let Ok(month) = trimmed[5..7].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = trimmed[8..10].parse::<u32>() else {
+        return false;
+    };
+    let Ok(hour) = trimmed[11..13].parse::<u32>() else {
+        return false;
+    };
+    let Ok(minute) = trimmed[14..16].parse::<u32>() else {
+        return false;
+    };
+    let Ok(second) = trimmed[17..19].parse::<u32>() else {
+        return false;
+    };
+
+    if !(1970..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return false;
+    }
+
+    let rest = &trimmed[19..];
+    let tz = if let Some(after_dot) = rest.strip_prefix('.') {
+        let frac_len = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if frac_len == 0 || frac_len > 9 {
+            return false;
+        }
+        &after_dot[frac_len..]
+    } else {
+        rest
+    };
+
+    if tz == "Z" || tz == "z" {
+        return true;
+    }
+
+    if tz.len() == 6 && (tz.starts_with('+') || tz.starts_with('-')) && tz.as_bytes()[3] == b':' {
+        let Ok(tz_h) = tz[1..3].parse::<u32>() else {
+            return false;
+        };
+        let Ok(tz_m) = tz[4..6].parse::<u32>() else {
+            return false;
+        };
+        return tz_h <= 23 && tz_m <= 59;
+    }
+
+    false
+}
+
 /// Howard Hinnant's civil-from-days conversion (proleptic Gregorian calendar, days since 1970-01-01).
 fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     let z = days_since_epoch + 719_468;
@@ -96,5 +181,21 @@ mod tests {
         assert_eq!(leap.daily_key, "2024-02-29");
         assert_eq!(leap.monthly_key, "2024-02");
         assert_eq!(leap.reset_at_utc, "2024-02-29T15:00:00Z");
+    }
+
+    #[test]
+    fn formats_and_validates_iso8601_timestamps() {
+        assert_eq!(format_utc_iso8601(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(
+            format_utc_iso8601(1_795_532_399),
+            "2026-11-24T14:59:59.000Z"
+        );
+
+        assert!(is_valid_iso8601_timestamp("2026-11-25T12:30:00Z"));
+        assert!(is_valid_iso8601_timestamp("2026-11-25T12:30:00.123Z"));
+        assert!(is_valid_iso8601_timestamp("2026-11-25T21:30:00+09:00"));
+        assert!(!is_valid_iso8601_timestamp("not-a-timestamp"));
+        assert!(!is_valid_iso8601_timestamp("2026-13-01T00:00:00Z"));
+        assert!(!is_valid_iso8601_timestamp("2026-11-25T25:00:00Z"));
     }
 }

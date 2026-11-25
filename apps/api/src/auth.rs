@@ -121,6 +121,8 @@ pub fn verify_access_token(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthenticatedUser {
     pub id: String,
+    pub auth_provider: String,
+    pub display_name: Option<String>,
     pub plan_tier: PlanTier,
     pub trial_hydrogen_remaining: u32,
     pub trial_refine_remaining: u32,
@@ -229,7 +231,7 @@ async fn load_user_by_id(state: &AppState, user_id: &str) -> Result<Authenticate
         .map_err(|_| ApiError::db_unavailable())?;
     let mut rows = conn
         .query(
-            "SELECT id, plan_tier, trial_hydrogen_remaining, trial_refine_remaining
+            "SELECT id, auth_provider, display_name, plan_tier, trial_hydrogen_remaining, trial_refine_remaining
              FROM users
              WHERE id = ?1
              LIMIT 1;",
@@ -245,18 +247,29 @@ async fn load_user_by_id(state: &AppState, user_id: &str) -> Result<Authenticate
         .ok_or_else(|| ApiError::unauthorized("該当するユーザーが見つかりません。"))?;
 
     let id: String = row.get(0).map_err(|_| ApiError::db_unavailable())?;
-    let plan_raw: String = row.get(1).map_err(|_| ApiError::db_unavailable())?;
-    let trial_hydrogen: i64 = row.get(2).map_err(|_| ApiError::db_unavailable())?;
-    let trial_refine: i64 = row.get(3).map_err(|_| ApiError::db_unavailable())?;
+    let auth_provider: String = row.get(1).map_err(|_| ApiError::db_unavailable())?;
+    let display_name: Option<String> = row.get(2).map_err(|_| ApiError::db_unavailable())?;
+    let plan_raw: String = row.get(3).map_err(|_| ApiError::db_unavailable())?;
+    let trial_hydrogen: i64 = row.get(4).map_err(|_| ApiError::db_unavailable())?;
+    let trial_refine: i64 = row.get(5).map_err(|_| ApiError::db_unavailable())?;
 
     let plan_tier = PlanTier::parse(&plan_raw).ok_or_else(ApiError::db_unavailable)?;
 
     Ok(AuthenticatedUser {
         id,
+        auth_provider,
+        display_name,
         plan_tier,
         trial_hydrogen_remaining: u32::try_from(trial_hydrogen.max(0)).unwrap_or(0),
         trial_refine_remaining: u32::try_from(trial_refine.max(0)).unwrap_or(0),
     })
+}
+
+/// Build an anonymized per-IP burst limiter key for unauthenticated endpoints.
+pub fn extract_anon_ip_burst_key(headers: &HeaderMap, state: &AppState, daily_key: &str) -> String {
+    let raw_ip = extract_client_ip(headers);
+    let ip_hash = hash_guest_ip(state.config.ip_hash_secret.as_bytes(), daily_key, raw_ip);
+    format!("anon_ip:{ip_hash}")
 }
 
 fn extract_client_ip(headers: &HeaderMap) -> &str {

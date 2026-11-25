@@ -2553,6 +2553,7 @@ dependencies = [
  "jsonwebtoken",
  "libsql",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
@@ -2563,6 +2564,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
  "zeroize",
 ]

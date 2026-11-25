@@ -417,6 +417,8 @@ mod tests {
     fn fair_use_triggers_at_daily_50_or_monthly_500() {
         let plus_caller = Caller::User(AuthenticatedUser {
             id: "u_plus".to_owned(),
+            auth_provider: "email".to_owned(),
+            display_name: None,
             plan_tier: PlanTier::Plus,
             trial_hydrogen_remaining: 0,
             trial_refine_remaining: 0,
