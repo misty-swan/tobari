@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-25
-* **現在フェーズ**: Phase 1 — **Week 6 (M6) 実装・監査・最適化完了**（外部手続き・AI Studio クレジット補充・GitHub Actions 本番シークレット設定後に一般公開） ／ 次：公開作業 ＆ **Phase 2 Week 7 (M7)**
+* **現在フェーズ**: Phase 1 — **Week 6 (M6) 実装・監査・最適化完了**（外部手続き・AI Studio クレジット補充・GitHub Actions 本番シークレット設定後に一般公開） ／ 次：**M6.5（UX・ビジュアル磨き込み）** → 公開作業 → Phase 2 Week 7 (M7)
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -17,7 +17,8 @@
 | | **M4**: 認証・共有・お暇タイマー | Week 4 | **完了** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
 | | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **完了** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
 | | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **監査・最適化完了（外部手続き後に一般公開）** | 零残存セキュリティ監査、Lighthouse 100 達成、Docker / Cloud Run / Pages デプロイ基盤構築 |
-| **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | **次に着手** | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
+| | **M6.5**: UX・ビジュアル磨き込み（公開前改善） | Week 6.5 | **次に着手** | 降りる帳のデザイン刷新（質感・光影・所作演出）、初見〜各タブの使い方導線・分かりやすさ改善 |
+| **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
 | | **M8**: 共有拡張 ＆ ウィジェット | Week 8 | 未着手 | Share Extension / Intent、WidgetKit / Glance、Play クローズドテスト開始 |
 | | **M9**: RevenueCat ＆ 審査対策完了 | Week 9 | 未着手 | アプリ内課金統合、Web 契約同期、Apple/Google ガイドライン全項目実機検証 |
 | | **M10**: テスト完了・**ストア公開** | Week 10 | 未着手 | TestFlight / 14 日間テスト完了、App Store / Google Play 審査通過＆公開 |
@@ -107,6 +108,7 @@
 | Stripe Checkout / Portal / Webhook 冪等性、およびフェアユース（日 50 / 月 500 合算）サイレント切替がテスト済み | **ロジック検証済み**（Stripe 本番／実決済疎通は Open Item #4） | `billing_and_cleanup_tests.rs` 全 5 テスト合格 |
 | Lighthouse Performance 95+、FCP 1.2 秒以内（4G 相当）、ウォーム SSE 第 1 段階 1.5 秒以内 | **Lighthouse 達成 / 実上流 SSE はクレジット補充待ち** | Lighthouse 100 / FCP 755ms 達成。リリース API 内パイプライン 3〜47ms。実 Gemini 推論は HTTP 402（クレジット補充後に再計測） |
 | 利用規約・プライバシーポリシー・特商法表記・アカウント削除導線が公開されている | **ページ実装・監査完了（公開前実値入力待ち）** | `/legal/*` 4 ページ実装済み、`legalData.ts` 環境変数対応済み（Open Item #2） |
+| 降りる帳のデザイン品質と利用導線の分かりやすさ（M6.5） | **未着手（次に実施）** | 実画面確認フィードバックに基づく帳ビジュアル刷新・初回＆各タブの使い方導線改善 |
 
 ---
 
@@ -138,5 +140,6 @@
 
 ## 10. 次のアクション
 
+* [ ] **M6.5（UX・ビジュアル磨き込み）**：① 降りる帳のデザイン刷新（和紙・布の質感・光影・縁・所作演出・静養画面レイアウト／導入第 3 幕との統一）、② 初見ユーザー向けに各機能（`濾過` / `帳` / `結び` / `お暇タイマー`）の目的・使い方・最初の一歩が直感的に分かる導線＆ガイド UI 改善
 * [ ] **Phase 1 一般公開作業（外部手続き）**：AI Studio クレジット補充＆実上流 SSE 再計測、ドメイン・Cloudflare Pages・GitHub Actions Variables/Secrets 設定、`infra/setup-cloud-scheduler.sh` 実行、特商法実値設定、Stripe／OAuth 設定、実機 PWA 確認
 * [ ] **Week 7（M7）着手**：Capacitor 基盤（`ios/`, `android/`）、`@capacitor/haptics`、`@capacitor/local-notifications`、Sign in with Apple（4.8 同等配置・`authorization_code` 連携）＋ Google Sign-In ネイティブ認証の実装
