@@ -104,8 +104,8 @@
 ## 7.5 Week 6.5（M6.5）完了項目チェックリスト ＆ 実測結果
 
 * [x] **① 降りる帳のデザイン刷新（ビジュアル・所作演出・導入第 3 幕との統一）**：
-  * `apps/web/src/styles/tokens.css`・`index.css`・`lib/contrast.ts` へ幕クラフト用トークン（`--tobari-curtain-hem-bg`・`--tobari-curtain-trim`・`--tobari-curtain-pleat`・`--tobari-curtain-glow`・`--tobari-curtain-shadow`・`--tobari-ease-curtain` `cubic-bezier(0.19, 1, 0.22, 1)`）を追加し、`夜の帳`／`昼の帳` 両モードの WCAG AA（4.5:1 以上）を自動テストで検証済み。
-  * `WashiTexture.tsx`（和紙の簀の目・楮繊維／絹織り／宵霞／雨硝子の多層 SVG 表現）および `MoonPhaseIcon.tsx`（天球儀風の補助リングと精緻な月相形状）を刷新。
+  * `apps/web/src/styles/tokens.css`・`index.css`・`lib/contrast.ts` へ幕クラフト用トークン（`--tobari-curtain-hem-bg`・`--tobari-curtain-trim`・`--tobari-curtain-pleat` 非対称全幅布ドレープ・`--tobari-curtain-glow`・`--tobari-curtain-shadow`・`--tobari-ease-curtain` `cubic-bezier(0.19, 1, 0.22, 1)`）を追加し、`夜の帳`／`昼の帳` 両モードの WCAG AA（4.5:1 以上）を自動テストで検証済み。
+  * `WashiTexture.tsx`（細線パスを廃し、`feTurbulence` による微細和紙粒子・サテン微細織・宵霞グラデーション・曇り硝子表現へ刷新）および `MoonPhaseIcon.tsx`（天球儀風の補助リングと精緻な月相形状）を刷新。
   * 共通コンポーネント `CurtainVeilSurface.tsx`（`framer-motion` 非依存で初期バンドル肥大化を回避）を新設し、`TobariCurtainController.tsx` の常設軒先バー（モバイル・デスクトップ共通の引き手、ドラッグ閾値ライブヒント、背景減光スクリム、重り裾縁と落ち影、静養の間レイアウト）と `OnboardingExperience.tsx` 第 2・第 3 幕の幕表現を統一。
 * [x] **② 利用導線・分かりやすさ改善（初見〜各タブ）**：
   * `BottomNav.tsx` に 3 タブの平易な補助ラベル（`要約・返信案` / `静養・お暇` / `共有・設定`）を追加。
@@ -114,10 +114,10 @@
   * `FilterInputSection.tsx` / `FilterTab.tsx` / `lib/filterData.ts` / `stores/filterStore.ts` に STEP 1→2→3 ガイド、空状態の 2 段階プレビュー、外部送信・回数消費なしの **1 タップサンプル 3 シナリオ**（`上司の急ぎ催促` / `友人の誘いを断る` / `取引先の日程調整`）を実装。
   * `OitomaTimerPanel.tsx`（`お暇` の意味と 3 ステップ案内）および `MusubiTab.tsx`（`「結び」とは？` 3 ステップ図解・テーマ／再再生の補足）を改善。
 * [x] **M6.5 検証結果（品質・アクセシビリティ・性能）**：
-  * `pnpm check` 全通過：`check:api-types`・`tsc -b`・`eslint .`・Web 単体 **32 テスト**（`tests/contrast.test.ts`・`tests/curtainData.test.ts`・`tests/filterData.test.ts` のサンプル／`URL.revokeObjectURL` 零残存検証含む）・PWA ビルド（初期 JS `295.00 kB` / gzip `91.53 kB`、`framer-motion` 遅延分離維持）。
-  * Headless Chromium（モバイル `390×844`）による明暗両モード実描画確認および `axe-core` 全タブ監査（`curtain_dark` / `filter_sample_dark` / `musubi_dark` / `curtain_light`）で違反 **0 件**（閉じた幕への `inert` 付与・`<header>` ランドマーク・ライトモード副テキスト不透明度解消）。
-  * Headless Chromium 4G モバイル Lighthouse 再計測（`apps/web/src/main.tsx` の初回描画後フォント適用最適化含む）：
-    * `/`（導入・ホーム）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 754 ms**、LCP **754 ms**、TBT **0 ms**、CLS **0.0015**
+  * `pnpm check` 全通過：`check:api-types`・`tsc -b`・`eslint .`・Web 単体 **32 テスト**（`tests/contrast.test.ts`・`tests/curtainData.test.ts`・`tests/filterData.test.ts` のサンプル／`URL.revokeObjectURL` 零残存検証含む）・PWA ビルド（初期 JS `294.13 kB` / gzip `91.24 kB`、`framer-motion` 遅延分離維持）。
+  * Headless Chromium（モバイル `390×844`）による明暗両モード実描画確認および `axe-core` 監査で違反 **0 件**（閉じた幕への `inert` 付与・`<header>` ランドマーク・ライトモード副テキスト不透明度解消）。
+  * Headless Chromium 4G モバイル Lighthouse 計測：
+    * `/`（導入・ホーム）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、TBT **0 ms**、CLS **0.0015**（実測 FCP **58 ms**、4G シミュレーション FCP **754〜1380 ms** — Web フォント読込タイミング依存）
     * `/filter`（濾過）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 753 ms**、LCP **753 ms**、TBT **0 ms**、CLS **0.0015**
 
 ### Phase 1 Go / No-Go チェックリスト（ロードマップ第 6 節）

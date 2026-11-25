@@ -21,17 +21,20 @@
   --tobari-focus-ring: #c8a878;
   --tobari-curtain-hem-bg: #151920;
   --tobari-curtain-trim: rgba(200, 168, 120, 0.34);
-  --tobari-curtain-pleat: repeating-linear-gradient(
+  --tobari-curtain-pleat: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.026) 0px,
-    rgba(255, 255, 255, 0.008) 38px,
-    rgba(0, 0, 0, 0.12) 84px,
-    rgba(255, 255, 255, 0.022) 132px
+    rgba(0, 0, 0, 0.08) 0%,
+    rgba(255, 255, 255, 0.024) 16%,
+    rgba(0, 0, 0, 0.07) 33%,
+    rgba(255, 255, 255, 0.018) 49%,
+    rgba(0, 0, 0, 0.09) 67%,
+    rgba(255, 255, 255, 0.022) 84%,
+    rgba(0, 0, 0, 0.06) 100%
   );
   --tobari-curtain-glow: radial-gradient(
-    ellipse 85% 42% at 50% 0%,
-    rgba(126, 161, 178, 0.16),
-    transparent 72%
+    ellipse 90% 48% at 50% 0%,
+    rgba(126, 161, 178, 0.14),
+    transparent 74%
   );
   --tobari-curtain-shadow: 0 26px 56px rgba(0, 0, 0, 0.62), 0 6px 18px rgba(0, 0, 0, 0.4);
 }
@@ -58,17 +61,20 @@
   --tobari-focus-ring: #365b6d;
   --tobari-curtain-hem-bg: #f0ece2;
   --tobari-curtain-trim: rgba(133, 98, 41, 0.3);
-  --tobari-curtain-pleat: repeating-linear-gradient(
+  --tobari-curtain-pleat: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.42) 0px,
-    rgba(255, 255, 255, 0.08) 38px,
-    rgba(31, 35, 41, 0.035) 84px,
-    rgba(255, 255, 255, 0.36) 132px
+    rgba(31, 35, 41, 0.028) 0%,
+    rgba(255, 255, 255, 0.36) 17%,
+    rgba(31, 35, 41, 0.022) 35%,
+    rgba(255, 255, 255, 0.28) 52%,
+    rgba(31, 35, 41, 0.03) 70%,
+    rgba(255, 255, 255, 0.34) 86%,
+    rgba(31, 35, 41, 0.02) 100%
   );
   --tobari-curtain-glow: radial-gradient(
-    ellipse 85% 42% at 50% 0%,
-    rgba(255, 255, 255, 0.65),
-    transparent 72%
+    ellipse 90% 48% at 50% 0%,
+    rgba(255, 255, 255, 0.58),
+    transparent 74%
   );
   --tobari-curtain-shadow: 0 22px 48px rgba(31, 35, 41, 0.16), 0 4px 14px rgba(31, 35, 41, 0.08);
 }

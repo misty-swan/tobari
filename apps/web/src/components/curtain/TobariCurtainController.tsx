@@ -276,7 +276,7 @@ export function TobariCurtainController() {
         aria-label="帳の操作バー"
         className="tobari-curtain-valance sticky top-0 z-30 overflow-hidden border-b border-[var(--tobari-curtain-trim)] bg-[var(--tobari-curtain-hem-bg)]/94 pt-[env(safe-area-inset-top)] backdrop-blur-md"
       >
-        <WashiTexture className="text-tobari-text-primary opacity-70" texture={effectiveTexture} />
+        <WashiTexture className="text-tobari-text-primary" texture={effectiveTexture} />
 
         <div
           onPointerDown={(e) => startDrag('lower', e)}

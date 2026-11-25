@@ -219,7 +219,7 @@ export function CurtainTab({ onSelectTab }: CurtainTabProps) {
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-14 overflow-hidden border-b border-[var(--tobari-curtain-trim)] bg-[var(--tobari-curtain-hem-bg)]/55"
         >
-          <WashiTexture className="text-tobari-text-primary opacity-60" texture={effectiveTexture} />
+          <WashiTexture className="text-tobari-text-primary" texture={effectiveTexture} />
         </div>
 
         <div className="relative z-10 flex items-start justify-between gap-4 pt-3">
