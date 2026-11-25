@@ -1,7 +1,7 @@
 # 実装・外部手続き進捗管理（STATE）— 帳 - tobari
 
 * **最終更新日**: 2026-11-25
-* **現在フェーズ**: Phase 1 — **Week 5 (M5) 実装完了**（Stripe 本番アカウント審査・実機 Android Share Sheet / iOS PWA スタンドアロン確認は外部手続き・実機確認後に実施） ／ 次：**Week 6 (M6)**
+* **現在フェーズ**: Phase 1 — **Week 6 (M6) 実装・監査・最適化完了**（外部手続き・AI Studio クレジット補充・GitHub Actions 本番シークレット設定後に一般公開） ／ 次：公開作業 ＆ **Phase 2 Week 7 (M7)**
 * **ロードマップ参照**: [tobari-docs/08_implementation_roadmap.md](tobari-docs/08_implementation_roadmap.md)
 * **運用ルール**: 各マイルストーン・主要タスク・外部手続きに進捗があった時点で本書を更新し、完了条件と未解決事項を常に最新化する（秘密値・トークン・個人連絡先・請求先 ID は記載しない）。
 
@@ -16,8 +16,8 @@
 | | **M3**: UX コア ＆ 濾過画面 | Week 3 | **完了** | 導入 3 幕演出、帳スワイプ UI、濾過 2 段階表示、明暗 WCAG AA、同意モーダル（実機確認は残課題） |
 | | **M4**: 認証・共有・お暇タイマー | Week 4 | **完了** | 認証＆削除（`/auth/revoke`）、状態共有「結び」、静かな絶縁、お暇タイマー |
 | | **M5**: Stripe 課金 ＆ PWA 完成 | Week 5 | **完了** | Web 決済、フェアユース切替、Workbox オフライン、Web Share Target |
-| | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **次に着手** | 零残存セキュリティ監査、Lighthouse 95+ 達成、本番デプロイ＆一般公開 |
-| **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | 未着手 | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
+| | **M6**: 監査・最適化・**PWA 公開** | Week 6 | **監査・最適化完了（外部手続き後に一般公開）** | 零残存セキュリティ監査、Lighthouse 100 達成、Docker / Cloud Run / Pages デプロイ基盤構築 |
+| **Phase 2**<br>ネイティブ化＆<br>ストア公開 | **M7**: Capacitor ＆ ネイティブ基盤 | Week 7 | **次に着手** | iOS/Android 化、Haptics、ローカル通知、Apple / Google ネイティブ認証 |
 | | **M8**: 共有拡張 ＆ ウィジェット | Week 8 | 未着手 | Share Extension / Intent、WidgetKit / Glance、Play クローズドテスト開始 |
 | | **M9**: RevenueCat ＆ 審査対策完了 | Week 9 | 未着手 | アプリ内課金統合、Web 契約同期、Apple/Google ガイドライン全項目実機検証 |
 | | **M10**: テスト完了・**ストア公開** | Week 10 | 未着手 | TestFlight / 14 日間テスト完了、App Store / Google Play 審査通過＆公開 |
@@ -64,7 +64,7 @@
 * [x] Backend 状態共有系実装（`GET/PUT /v1/status/me`、`POST /v1/status/me/rotate-link` 単一トランザクション `share_slug` 更新＋既存フォロワー即時絶縁、`GET /v1/status/public/{share_slug}`、`GET/POST /v1/status/following` 無料 1 名／有料 5 名双方向上限検証、`DELETE /v1/status/following/{id}`）
 * [x] Frontend 認証・削除 UI（Apple 4.8 同等配置・Google・Magic Link 認証モーダル、`/auth/callback` トークン処理、2 ステップアカウント削除モーダル＆OS 定期購読非自動解約注記、`/legal/account-deletion` Web 即時削除導線）
 * [x] Frontend 「結び」状態共有 UI（共有オン／オフ切替・リンク発行／再発行・コピー／共有、`FollowingStatusItem` 一覧・登録／静かな解除、認証不要公開ページ `/share/:slug`、帳開閉状態との自動同期）
-* [x] Frontend 「お暇タイマー」（無料：静かな予定通知／有料『帳・極』：独自デザイン着信風シミュレーション画面・カスタムラベルローカル保存、5分／15分／30分／時刻指定、控えめ Web Audio チャイム、PWA 前面待機仕様案内）
+* [x] Frontend 「お暇タイマー」（無料：静かな予定通知／有料『帳・極』：独自デザイン着信風シミュレーション画面・カスタムラベルローカル保存、5分／15分／30分／時刻指定、控えめ Web Audio チャイム、PWA 前面表示待機仕様案内）
 * [x] Backend / Frontend 結合・単体検証（モック OIDC/Apple Revoke/Gemini を用いた新規登録 → お試し 3 回 → 状態共有 → `rotate-link` フォロワー失効 → `DELETE /v1/auth/me` 全削除の E2E テスト、`zero_retention_json_logging` 非漏洩検証、Web 20 単体テスト＋ビルド全件パス）
 
 ---
@@ -79,14 +79,45 @@
 
 ---
 
-## 7. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
+## 7. Week 6（M6）完了項目チェックリスト ＆ 実測監査結果
+
+* [x] **本番ビルド・コンテナ基盤（`apps/api`）**：`Cargo.toml` に `[profile.release]`（`opt-level = "z"`, `lto = "thin"`, `codegen-units = 1`, `strip = true`, `panic = "abort"`）を追加し、`cargo build --release --locked --bin tobari-api` で **8.9 MB** のバイナリを生成（動的リンクは `libgcc_s.so.1` / `libm.so.6` / `libc.so.6` のみ）。マルチステージ `apps/api/Dockerfile`（`cargo-chef` ＋ `gcr.io/distroless/cc-debian12:nonroot`）と `.dockerignore` を整備。
+* [x] **自動デプロイ・定期クリーンアップ基盤**：`.github/workflows/deploy.yml`（`verify` → Cloud Run `asia-northeast1`, `min-instances: 0`, `timeout: 60s`, `GEMINI_PAID_TIER=true`, `/healthz` スモーク検証 → Cloudflare Pages 自動展開、未設定時は push 時に安全スキップ）、`infra/setup-cloud-scheduler.sh`（Secret Manager 秘密鍵生成＆毎日 00:15 JST `/internal/cleanup` Cloud Scheduler ジョブ作成）、`infra/README.md` を構築・構文検証済み。
+* [x] **零残存・セキュリティ監査（Backend & Frontend）**：
+  * `apps/api/src/telemetry.rs` で全 API レスポンスへ `x-content-type-options: nosniff`・`referrer-policy: no-referrer`・`x-frame-options: DENY`・`cache-control: no-store`（SSE 時は `no-cache, no-transform` を維持）を付与。
+  * `apps/api/tests/zero_retention_audit_tests.rs`（4 テスト）を追加し、Rust 全 **48 テスト**（単体 17 ＋ 結合 31）・`cargo fmt --check`・`cargo clippy --all-targets -- -D warnings` が全件通過。
+  * `apps/web/public/_headers`（CSP・HSTS・`X-Frame-Options`・`/sw.js` `no-store`・`/share/*` `X-Robots-Tag: noindex, nofollow`）および `apps/web/public/robots.txt` を追加し、`apps/web/tests/releaseAudit.test.ts`（`URL.revokeObjectURL` 即時破棄・法務環境変数解決・ヘッダ検証）を含む Web 全 **29 単体テスト**が通過。
+* [x] **フロントエンド性能最適化 ＆ Lighthouse 実測（モバイル 4G スロットリング）**：
+  * `framer-motion` を初期チャンクから分離（`OnboardingExperience` / `Toast` / `LegalLayout` の CSS 化、各タブ・法務ページ・認証／課金モーダル／お暇オーバーレイの `React.lazy` 遅延読込）、Google Fonts 非ブロッキング読込（`media="print"` → 起動後 `all` 切替）、`vite build` 初期 JS チャンクを **542 KB → 278.88 KB（gzip 86.60 KB）** へ削減。
+  * Headless Chromium による実測 Lighthouse スコア（4G モバイル相当）：
+    * `/`（導入・ホーム）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 755 ms**（目標 1.2s 以内）、LCP **755 ms**、TBT **0 ms**、CLS **0.0015**、SI **904 ms**
+    * `/legal/terms`（法務ページ）：Performance **100** / Accessibility **100** / Best Practices **100** / SEO **100**、**FCP 752 ms**、LCP **752 ms**、TBT **0 ms**、CLS **0**、SI **1108 ms**
+* [x] **リリースバイナリ SSE ＆ Paid Tier 検証**：
+  * `apps/api/target/release/tobari-api` を `APP_ENV=production`・`GEMINI_PAID_TIER=true`・`GEMINI_VERIFY_MODELS_ON_STARTUP=true` で起動し、実 Gemini API（`/v1beta/models/gemini-3.5-flash-lite`・`gemini-4-hydrogen`）の起動時モデル検証成功（`startup_gemini_verify_succeeded`）および `/healthz` HTTP 200 を確認。
+  * ローカル上流モックを用いたリリースバイナリのエンドツーエンド SSE 計測では、ウォーム時 `event: filter_result` 到着までテキスト **3 ms**・PNG 画像アップロード＋メモリ内 JPEG 再エンコード **47 ms**、`TMPDIR` 生成ファイル数 **0**、JSON ログ内カナリア文字列／秘密値漏洩 **0** を確認。
+  * ※ 実 Gemini API `gemini-3.5-flash-lite:generateContent` 呼び出しは Google AI Studio 側のプリペイドクレジット枯渇により **HTTP 402 `RESOURCE_EXHAUSTED`** が返却されたため、クレジット補充後にウォーム時実上流 1.5 秒以内テストを最終再計測する（未解決事項 #1）。
+* [x] **法務ページ公開設定対応**：`apps/web/src/pages/legal/legalData.ts` へ `VITE_LEGAL_*` 環境変数オーバーライドと未設定検出ヘルパー（`getMissingLegalMetaKeys`）を追加。実値投入は公開作業時に環境変数または直接編集で確定する。
+
+### Phase 1 Go / No-Go チェックリスト（ロードマップ第 6 節）
+
+| 判定項目 | 状態 | 根拠・補足 |
+|---|---|---|
+| ゲスト初回起動から登録なしで「3幕演出 → 帳を下ろす → AI 濾過 → コピー」が完結する | **コード＆結合確認済み**（実機タッチ確認は Open Item #5） | Week 3/4/5 UI・SSE 結合、Week 6 8.9MB リリースバイナリ E2E 確認済み |
+| サーバー `/tmp` 非書込・ログ無記録・Gemini Paid Tier 強制・`URL.revokeObjectURL` ＆ `cache.delete()` が検証済み | **完了** | `zero_retention_audit_tests.rs`、リリースバイナリ実行監査、`releaseAudit.test.ts`・`shareTarget.test.ts` 全件パス |
+| Stripe Checkout / Portal / Webhook 冪等性、およびフェアユース（日 50 / 月 500 合算）サイレント切替がテスト済み | **ロジック検証済み**（Stripe 本番／実決済疎通は Open Item #4） | `billing_and_cleanup_tests.rs` 全 5 テスト合格 |
+| Lighthouse Performance 95+、FCP 1.2 秒以内（4G 相当）、ウォーム SSE 第 1 段階 1.5 秒以内 | **Lighthouse 達成 / 実上流 SSE はクレジット補充待ち** | Lighthouse 100 / FCP 755ms 達成。リリース API 内パイプライン 3〜47ms。実 Gemini 推論は HTTP 402（クレジット補充後に再計測） |
+| 利用規約・プライバシーポリシー・特商法表記・アカウント削除導線が公開されている | **ページ実装・監査完了（公開前実値入力待ち）** | `/legal/*` 4 ページ実装済み、`legalData.ts` 環境変数対応済み（Open Item #2） |
+
+---
+
+## 8. 外部手続き・インフラ構築状況（ロードマップ 2.2 節）
 
 | 項目 | 状態 | 構築済みリソース / メモ |
 |---|---|---|
-| **Google Cloud ＆ Gemini API Paid Tier** | **完了** | `tobari-dev-misty`（dev）／ `tobari-prod-misty`（prod）を作成し請求紐付け済み。`run` / `artifactregistry` / `generativelanguage` / `secretmanager` / `apikeys` / `iamcredentials` API 有効化、`asia-northeast1/tobari` Artifact Registry 作成済み。Paid Tier Gemini API キー（`tobari-gemini-paid-key`）で `/v1beta/models` 疎通および `gemini-3.5-flash-lite`・`gemini-4-hydrogen` 利用可否を確認済み。Secret Manager へ `GEMINI_API_KEY`・`TURSO_DATABASE_URL`・`TURSO_AUTH_TOKEN` を格納済み。ローカル開発用 `apps/api/.env`（Git 管理外・mode 600）作成済み。 |
+| **Google Cloud ＆ Gemini API Paid Tier** | **要クレジット補充** | `tobari-dev-misty`（dev）／ `tobari-prod-misty`（prod）を作成し請求紐付け済み。`run` / `artifactregistry` / `generativelanguage` / `secretmanager` / `apikeys` / `iamcredentials` API 有効化、`asia-northeast1/tobari` Artifact Registry 作成済み。Paid Tier キーで `/v1beta/models` 疎通・起動時検証は成功したが、`:generateContent` 実行時に **HTTP 402 `RESOURCE_EXHAUSTED`（AI Studio プリペイドクレジット残高不足）** を確認。Secret Manager へ `GEMINI_API_KEY`・`TURSO_DATABASE_URL`・`TURSO_AUTH_TOKEN` 格納済み。 |
 | **Turso (libSQL / Tokyo `aws-ap-northeast-1`)** | **完了** | `default` グループに `tobari-dev` / `tobari-prod` を作成し、`001_initial_schema.sql` を適用・全 9 テーブル＆冪等性確認済み。 |
-| **法務ページ作成** | **下書き完了** | 利用規約・プライバシーポリシー・特商法表記・アカウント削除案内を実装済み（公開前プレースホルダー未入力）。 |
-| **独自ドメイン ＆ Cloudflare Pages** | **保留** | ドメイン取得・確定後に DNS・TLS・Pages デプロイ・API カスタムドメインを設定予定。 |
+| **法務ページ作成** | **実装完了・公開前入力待ち** | 利用規約・プライバシーポリシー・特商法表記・アカウント削除案内を実装済み（`VITE_LEGAL_*` 経由での公開時入力にも対応）。 |
+| **独自ドメイン ＆ Cloudflare Pages** | **公開待ち** | `.github/workflows/deploy.yml`・`public/_headers`・`public/_redirects`・`public/robots.txt` は準備完了。ドメイン取得・Pages プロジェクト作成・GitHub Variables/Secrets 設定後に展開。 |
 | **Magic Link メール配信基盤（推奨: Resend）** | **保留** | 送信ドメイン確定後にアカウント設定・SPF / DKIM / DMARC 認証を実施予定。 |
 | **Stripe 本番アカウント審査 ＆ 商品登録** | **未着手** | 手動の本人確認・口座登録後、月額 580 円・年額 4,800 円の商品／価格と Webhook を設定。 |
 | **Apple Developer Program** | **未着手** | 手動登録・本人確認（年額 12,980 円 / \$99）。 |
@@ -94,19 +125,18 @@
 
 ---
 
-## 8. 公開前・既知の未解決事項（Open Items）
+## 9. 公開前・既知の未解決事項（Open Items）
 
-1. **特商法・問い合わせ先プレースホルダー入力**：公開前に `apps/web/src/pages/legal/legalData.ts` の 5 箇所の `【公開前要設定：...】`（`operatorName`, `representativeName`, `address`, `phone`, `contactEmail`）を実値へ更新する。
-2. **本番・ステージング暗号シークレット投入**：Cloud Run 展開前（Week 6 まで）に `JWT_SECRET`・`IP_HASH_SECRET`（32 バイト以上）および `STRIPE_SECRET_KEY`・`STRIPE_WEBHOOK_SECRET`・`STRIPE_PRICE_ID_MONTHLY`・`STRIPE_PRICE_ID_YEARLY`・`CLEANUP_BEARER_TOKEN`（任意で `TOKEN_ENCRYPTION_KEY`）を Secret Manager へ登録し、`APP_ENV=production` / `GEMINI_PAID_TIER=true` で起動する。
-3. **Stripe 本番／テストアカウント設定**：Stripe 本人確認・月額 580 円／年額 4,800 円の商品／価格 ID 作成・Webhook エンドポイント登録を完了させ実決済を通す。
-4. **実機端末でのタッチ・PWA・ブラウザ疎通確認**：Week 3 のスワイプ／クリップボード、Week 4 の「お暇タイマー」「結び」「Magic Link」、および Week 5 の Android 共有シート（`/share-target` 2 タップ起動・Cache Storage 残存ゼロ）・iOS スタンドアロン PWA 安全領域・機内モードオフライン動作の実機確認（ローカル CLI 環境に実機エミュレータが無いため未実施）。
-5. **外部 OAuth / メール配信の本番設定**：独自ドメイン確定後に `RESEND_API_KEY`・`APPLE_CLIENT_IDS` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PEM`・`GOOGLE_CLIENT_IDS` を設定し実プロバイダで疎通確認する。
+1. **AI Studio プリペイドクレジット補充 ＆ 実上流 SSE 1.5 秒計測**：Google AI Studio (`https://ai.studio/projects`) で対象プロジェクトのプリペイドクレジットを補充し、Paid Tier 実 API への `:generateContent` 疎通とウォーム SSE 第 1 段階 1.5 秒以内の最終実測を完了する（現在 HTTP 402 `RESOURCE_EXHAUSTED`）。
+2. **特商法・問い合わせ先プレースホルダー入力**：公開前に GitHub Actions Variables (`VITE_LEGAL_*`) または `apps/web/src/pages/legal/legalData.ts` へ `operatorName`, `representativeName`, `address`, `phone`, `contactEmail` の実値を設定する。
+3. **本番 Secret Manager ＆ Cloud Scheduler 投入**：`infra/setup-cloud-scheduler.sh` を実行し、`JWT_SECRET`・`IP_HASH_SECRET`・`CLEANUP_BEARER_TOKEN` および毎日 00:15 JST の定期クリーンアップジョブを作成、あわせて GitHub Secrets（WIF / Cloudflare API トークン）を設定して初回の本番デプロイを実施する。
+4. **Stripe 本番／テストアカウント設定**：Stripe 本人確認・月額 580 円／年額 4,800 円の商品／価格 ID 作成・Webhook エンドポイント登録を完了させ実決済を通す。
+5. **実機端末でのタッチ・PWA・ブラウザ疎通確認**：iOS Safari / Android Chrome 実機で、導入スワイプ、クリップボード貼り付け、「お暇タイマー」「結び」「Magic Link」、Android 共有シート（`/share-target` 2 タップ起動・Cache Storage 残存ゼロ）、iOS スタンドアロン PWA 安全領域、機内モードオフライン動作を確認する。
+6. **外部 OAuth / メール配信の本番設定**：独自ドメイン確定後に `RESEND_API_KEY`・`APPLE_CLIENT_IDS` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY_PEM`・`GOOGLE_CLIENT_IDS` を設定し実プロバイダで疎通確認する。
 
 ---
 
-## 9. 次のアクション（Week 6: M6 — 品質監査・負荷確認・PWA 本番公開）
+## 10. 次のアクション
 
-* [ ] Infra / CI/CD：`.github/workflows/deploy.yml` 構築（`apps/web` → Cloudflare Pages、`apps/api` → マルチステージ Dockerfile `cargo-chef` ＋ `distroless` で Google Cloud Run `asia-northeast1` へデプロイ、Cloud Scheduler から `/internal/cleanup` 定期実行）
-* [ ] 零残存セキュリティ監査：コンテナ `/tmp` 非書込確認、本番 JSON ログ非漏洩監査、Gemini Paid Tier 本番強制検証
-* [ ] 性能計測：4G 回線相当で Lighthouse Performance 95+・FCP 1.2 秒以内、ウォーム時 SSE 開始〜第 1 段階表示 1.5 秒以内を確認
-* [ ] 法務ページ確定＆公開準備：`legalData.ts` 実値入力、利用規約・プライバシーポリシー・特商法表記・Web アカウント削除導線の最終確認、Phase 1 Go / No-Go チェックリスト全項目クリアをもって一般公開
+* [ ] **Phase 1 一般公開作業（外部手続き）**：AI Studio クレジット補充＆実上流 SSE 再計測、ドメイン・Cloudflare Pages・GitHub Actions Variables/Secrets 設定、`infra/setup-cloud-scheduler.sh` 実行、特商法実値設定、Stripe／OAuth 設定、実機 PWA 確認
+* [ ] **Week 7（M7）着手**：Capacitor 基盤（`ios/`, `android/`）、`@capacitor/haptics`、`@capacitor/local-notifications`、Sign in with Apple（4.8 同等配置・`authorization_code` 連携）＋ Google Sign-In ネイティブ認証の実装
