@@ -1,7 +1,13 @@
+use std::time::Duration;
+
 use async_trait::async_trait;
 use serde::Serialize;
+use zeroize::Zeroizing;
 
 use crate::config::AppConfig;
+
+const RESEND_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const RESEND_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Abstraction for delivering Magic Link sign-in emails without leaking PII to logs.
 #[async_trait]
@@ -13,7 +19,7 @@ pub trait EmailSender: Send + Sync {
 pub struct ResendEmailSender {
     client: reqwest::Client,
     api_base_url: String,
-    api_key: String,
+    api_key: Zeroizing<String>,
     from_email: String,
 }
 
@@ -23,10 +29,16 @@ impl ResendEmailSender {
         if api_key.is_empty() {
             return None;
         }
+        let client = reqwest::Client::builder()
+            .connect_timeout(RESEND_CONNECT_TIMEOUT)
+            .timeout(RESEND_REQUEST_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("reqwest client for Resend should build");
         Some(Self {
-            client: reqwest::Client::new(),
+            client,
             api_base_url: config.resend_api_base_url.clone(),
-            api_key: api_key.to_owned(),
+            api_key: Zeroizing::new(api_key.to_owned()),
             from_email: config.magic_link_from_email.clone(),
         })
     }
@@ -60,7 +72,7 @@ impl EmailSender for ResendEmailSender {
         let response = self
             .client
             .post(url)
-            .bearer_auth(&self.api_key)
+            .bearer_auth(self.api_key.as_str())
             .json(&body)
             .send()
             .await

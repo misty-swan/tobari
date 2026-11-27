@@ -6,7 +6,7 @@ import { TobariCurtainController } from './components/curtain/TobariCurtainContr
 import { BottomNav } from './components/layout/BottomNav';
 import { OnboardingExperience } from './components/onboarding/OnboardingExperience';
 import { parseBillingReturnParam, type BillingReturnOutcome } from './lib/billingData';
-import { consumeSharedTargetPayload } from './lib/shareTarget';
+import { consumeSharedTargetPayload, purgeSharedTargetCache } from './lib/shareTarget';
 import {
   pathnameForTab,
   resolveTabFromPathname,
@@ -152,8 +152,12 @@ export function App() {
     if (normalizePath(window.location.pathname) !== '/auth/callback') {
       return null;
     }
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('token')?.trim() ?? '';
+    const hashRaw = window.location.hash.startsWith('#')
+      ? window.location.hash.slice(1)
+      : window.location.hash;
+    const hashToken = new URLSearchParams(hashRaw).get('token')?.trim() ?? '';
+    const queryToken = new URLSearchParams(window.location.search).get('token')?.trim() ?? '';
+    const token = hashToken || queryToken;
     window.history.replaceState(null, '', '/musubi');
     return token;
   });
@@ -225,7 +229,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!pendingShareIntake || shareIntakeHandledRef.current) {
+    if (!pendingShareIntake) {
+      void purgeSharedTargetCache();
+      return;
+    }
+    if (shareIntakeHandledRef.current) {
       return;
     }
     shareIntakeHandledRef.current = true;

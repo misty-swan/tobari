@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use tobari_api::{
     build_router, config::AppConfig, db::DbPool, llm::gemini::verify_gemini_models_startup,
@@ -43,9 +43,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::new(db, Arc::new(config));
     let app = build_router(state);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
 }

@@ -62,7 +62,7 @@ export function AccountDeletionModal() {
     try {
       await deleteAccountAndReset();
       resetMusubi();
-      resetVolatileSession();
+      resetVolatileSession({ clearQuota: true });
       setStep(1);
       setConfirmed(false);
       showToast('アカウントと関連データを完全に削除しました。');

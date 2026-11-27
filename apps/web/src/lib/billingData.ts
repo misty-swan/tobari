@@ -81,3 +81,23 @@ export function parseBillingReturnParam(search: string): BillingReturnOutcome | 
   }
   return null;
 }
+
+const ALLOWED_STRIPE_REDIRECT_HOSTS = new Set([
+  'checkout.stripe.com',
+  'billing.stripe.com',
+]);
+
+export function isSafeStripeRedirectUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') {
+      return false;
+    }
+    if (parsed.username !== '' || parsed.password !== '') {
+      return false;
+    }
+    return ALLOWED_STRIPE_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}

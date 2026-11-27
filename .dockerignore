@@ -6,6 +6,10 @@ node_modules
 apps/web
 apps/api/target
 apps/api/.env*
+**/.env
+**/.env.*
+*.db
+*.sqlite*
 STATE.md
 *.md
 tobari-docs/*

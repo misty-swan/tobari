@@ -104,9 +104,21 @@ test('Cloudflare Pages _headers and robots.txt enforce security and share-link p
 
   assert.match(headersContent, /X-Content-Type-Options:\s*nosniff/);
   assert.match(headersContent, /X-Frame-Options:\s*DENY/);
+  assert.match(headersContent, /Referrer-Policy:\s*no-referrer/);
+  assert.match(
+    headersContent,
+    /Cross-Origin-Opener-Policy:\s*same-origin-allow-popups/,
+  );
   assert.match(headersContent, /Content-Security-Policy:/);
+  assert.match(headersContent, /frame-src 'none'/);
+  assert.match(headersContent, /upgrade-insecure-requests/);
+  assert.doesNotMatch(headersContent, /http:\/\/localhost:\*/);
   assert.match(headersContent, /\/sw\.js[\s\S]*no-store/);
   assert.match(headersContent, /\/share\/\*[\s\S]*X-Robots-Tag:\s*noindex,\s*nofollow/);
+  assert.match(
+    headersContent,
+    /\/auth\/\*[\s\S]*X-Robots-Tag:\s*noindex,\s*nofollow[\s\S]*Cache-Control:\s*no-store/,
+  );
 
   assert.match(robotsContent, /Disallow:\s*\/share\//);
   assert.match(robotsContent, /Disallow:\s*\/auth\//);

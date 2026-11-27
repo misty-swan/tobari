@@ -11,7 +11,7 @@ import {
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { CacheFirst, StaleWhileRevalidate } from 'workbox-strategies';
 
-import { handleShareTargetPost } from './lib/shareTarget.ts';
+import { handleShareTargetPost, purgeSharedTargetCache } from './lib/shareTarget.ts';
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<PrecacheEntry | string>;
@@ -20,6 +20,10 @@ declare let self: ServiceWorkerGlobalScope & {
 void self.skipWaiting();
 clientsClaim();
 cleanupOutdatedCaches();
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(purgeSharedTargetCache(self.caches));
+});
 
 // Precache static App Shell assets only (never API responses or user data).
 precacheAndRoute(self.__WB_MANIFEST);

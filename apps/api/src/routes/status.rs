@@ -1,6 +1,8 @@
+use std::net::SocketAddr;
+
 use axum::{
-    Json,
-    extract::{Path, State, rejection::JsonRejection},
+    Extension, Json,
+    extract::{ConnectInfo, Path, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
 use libsql::params;
@@ -8,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    auth::{PlanTier, extract_anon_ip_burst_key, extract_authenticated_user},
+    auth::{
+        PlanTier, contains_unsafe_control_chars, extract_anon_ip_burst_key,
+        extract_authenticated_user,
+    },
     clock::{JstPeriod, format_utc_iso8601, is_valid_iso8601_timestamp},
     crypto::generate_random_token,
     error::ApiError,
@@ -158,8 +163,12 @@ pub async fn get_my_status(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<MyStatusResponse>, ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
     let user = extract_authenticated_user(&headers, &state).await?;
-    let now_iso = format_utc_iso8601(state.clock.now_unix_secs());
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
+    let now_iso = format_utc_iso8601(now_unix_secs);
 
     let conn = state
         .db
@@ -177,8 +186,12 @@ pub async fn put_my_status(
     headers: HeaderMap,
     body: Result<Json<TobariStatusPayload>, JsonRejection>,
 ) -> Result<Json<MyStatusResponse>, ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
     let user = extract_authenticated_user(&headers, &state).await?;
-    let now_iso = format_utc_iso8601(state.clock.now_unix_secs());
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
+    let now_iso = format_utc_iso8601(now_unix_secs);
 
     let Json(req) = body.map_err(|_| {
         ApiError::invalid_input("リクエスト JSON の形式またはフィールド値が不正です。")
@@ -240,8 +253,12 @@ pub async fn post_rotate_link(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<RotateLinkResponse>, ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
     let user = extract_authenticated_user(&headers, &state).await?;
-    let now_iso = format_utc_iso8601(state.clock.now_unix_secs());
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
+    let now_iso = format_utc_iso8601(now_unix_secs);
     let new_slug = generate_random_token(SHARE_SLUG_BYTES)?;
 
     let conn = state
@@ -252,7 +269,7 @@ pub async fn post_rotate_link(
     ensure_status_row(&conn, &user.id, &now_iso).await?;
 
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 
@@ -287,11 +304,13 @@ pub async fn post_rotate_link(
 pub async fn get_public_status(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     Path(share_slug): Path<String>,
 ) -> Result<Json<PublicStatusResponse>, ApiError> {
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
-    let burst_key = extract_anon_ip_burst_key(&headers, &state, &period.daily_key);
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let burst_key = extract_anon_ip_burst_key(&headers, peer_ip, &state, &period.daily_key);
     state
         .burst_limiter
         .check_and_record(&burst_key, now_unix_secs)?;
@@ -357,7 +376,11 @@ pub async fn get_following_list(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<FollowingListResponse>, ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
     let user = extract_authenticated_user(&headers, &state).await?;
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
     let conn = state
         .db
         .connect()
@@ -421,8 +444,12 @@ pub async fn post_following(
     headers: HeaderMap,
     body: Result<Json<CreateFollowingRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<FollowingStatusItem>), ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
     let user = extract_authenticated_user(&headers, &state).await?;
-    let now_iso = format_utc_iso8601(state.clock.now_unix_secs());
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
+    let now_iso = format_utc_iso8601(now_unix_secs);
 
     let Json(req) = body.map_err(|_| {
         ApiError::invalid_input("リクエスト JSON の形式またはフィールド値が不正です。")
@@ -442,6 +469,11 @@ pub async fn post_following(
             "呼び名（nickname）は 1〜30 文字で指定してください。",
         ));
     }
+    if contains_unsafe_control_chars(nickname) {
+        return Err(ApiError::invalid_input(
+            "呼び名（nickname）に使用できない制御文字が含まれています。",
+        ));
+    }
 
     let conn = state
         .db
@@ -449,7 +481,7 @@ pub async fn post_following(
         .await
         .map_err(|_| ApiError::db_unavailable())?;
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 
@@ -597,7 +629,11 @@ pub async fn delete_following(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
     let user = extract_authenticated_user(&headers, &state).await?;
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
     let trimmed_id = id.trim();
     if trimmed_id.is_empty() {
         return Err(ApiError::not_found_with(

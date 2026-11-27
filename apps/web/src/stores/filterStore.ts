@@ -72,7 +72,7 @@ interface FilterStoreState {
   setQuotaReady: (quota: QuotaResponse) => void;
   setQuotaOffline: () => void;
 
-  resetVolatileSession: () => void;
+  resetVolatileSession: (options?: { clearQuota?: boolean }) => void;
 }
 
 function safelyRevokeObjectUrl(url: string | null): void {
@@ -262,7 +262,7 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
   setQuotaReady: (quota) => set({ quota, quotaStatus: 'ready' }),
   setQuotaOffline: () => set({ quotaStatus: 'offline' }),
 
-  resetVolatileSession: () => {
+  resetVolatileSession: (options) => {
     safelyRevokeObjectUrl(get().imagePreviewUrl);
     set({
       imageFile: null,
@@ -279,6 +279,7 @@ export const useFilterStore = create<FilterStoreState>((set, get) => ({
       error: null,
       isSamplePreview: false,
       activeSampleId: null,
+      ...(options?.clearQuota ? { quota: null, quotaStatus: 'idle' as const } : {}),
     });
   },
 }));

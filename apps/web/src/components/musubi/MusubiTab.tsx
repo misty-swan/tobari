@@ -2,7 +2,11 @@ import { useState, type FormEvent, type MouseEvent } from 'react';
 
 import { ApiRequestError, createBillingPortal, fetchHealth } from '../../api/client';
 import type { HealthResponse } from '../../api/types';
-import { buildBillingPortalReturnUrl, isWebBillingAllowed } from '../../lib/billingData';
+import {
+  buildBillingPortalReturnUrl,
+  isSafeStripeRedirectUrl,
+  isWebBillingAllowed,
+} from '../../lib/billingData';
 import { getBatteryOption, getPresetMessageText, type BatteryLevel } from '../../lib/curtainData';
 import { copyTextToClipboard } from '../../lib/filterData';
 import {
@@ -16,6 +20,7 @@ import { LEGAL_LINKS } from '../../pages/legal/legalData';
 import { useAppStore } from '../../stores/appStore';
 import { useAuthStore } from '../../stores/authStore';
 import { useCurtainStore } from '../../stores/curtainStore';
+import { useFilterStore } from '../../stores/filterStore';
 import { useMusubiStore } from '../../stores/musubiStore';
 import { useThemeStore } from '../../stores/themeStore';
 import { MoonPhaseIcon } from '../curtain/MoonPhaseIcon';
@@ -233,6 +238,7 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
   const handleLogout = async () => {
     await logout();
     resetMusubi();
+    useFilterStore.getState().resetVolatileSession({ clearQuota: true });
     showToast('サインアウトしました。');
   };
 
@@ -245,6 +251,9 @@ export function MusubiTab({ onNavigatePath }: MusubiTabProps) {
       const res = await createBillingPortal({
         return_url: buildBillingPortalReturnUrl(window.location.origin),
       });
+      if (!isSafeStripeRedirectUrl(res.portal_url)) {
+        throw new Error('UNSAFE_BILLING_REDIRECT_URL');
+      }
       window.location.assign(res.portal_url);
     } catch (err) {
       setOpeningPortal(false);

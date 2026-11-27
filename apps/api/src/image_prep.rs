@@ -1,10 +1,11 @@
-use std::{fmt, io::Cursor};
+use std::{fmt, io::Cursor, time::Duration};
 
 use bytes::Bytes;
 use image::{
     DynamicImage, ExtendedColorType, ImageFormat, ImageReader, Limits, Rgb, RgbImage,
     codecs::jpeg::JpegEncoder, imageops::FilterType,
 };
+use tokio::sync::Semaphore;
 use zeroize::Zeroizing;
 
 use crate::{
@@ -16,8 +17,12 @@ pub const MAX_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_IMAGE_EDGE_PX: u32 = 1280;
 pub const JPEG_QUALITY: u8 = 82;
 
-const MAX_DECODE_DIM: u32 = 16_384;
-const MAX_DECODE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_DECODE_DIM: u32 = 8_192;
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CONCURRENT_IMAGE_DECODES: usize = 4;
+const IMAGE_SEMAPHORE_WAIT: Duration = Duration::from_secs(5);
+
+static IMAGE_DECODE_SEMAPHORE: Semaphore = Semaphore::const_new(MAX_CONCURRENT_IMAGE_DECODES);
 
 /// In-memory preprocessed JPEG image (EXIF-stripped, max 1280px edge, quality 82%).
 #[derive(Clone)]
@@ -96,6 +101,15 @@ pub async fn prepare_image(
             ));
         }
     }
+
+    let _permit = tokio::time::timeout(IMAGE_SEMAPHORE_WAIT, IMAGE_DECODE_SEMAPHORE.acquire())
+        .await
+        .map_err(|_| {
+            ApiError::rate_limited(
+                "画像処理が混み合っています。少し時間をおいてからお試しください。",
+            )
+        })?
+        .map_err(|_| ApiError::internal_error("画像処理の同時実行制御に失敗しました。"))?;
 
     tokio::task::spawn_blocking(move || process_image_blocking(raw_bytes))
         .await

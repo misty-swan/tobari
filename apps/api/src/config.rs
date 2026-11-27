@@ -14,6 +14,7 @@ pub const DEFAULT_GEMINI_PREMIUM_MODEL: &str = "gemini-4-hydrogen";
 pub const DEFAULT_STAGE2_TIMEOUT_MS: u64 = 12_000;
 pub const DEFAULT_SSE_KEEP_ALIVE_SECS: u64 = 15;
 pub const DEFAULT_BURST_LIMIT_PER_MINUTE: usize = 10;
+pub const DEFAULT_TRUSTED_PROXY_HOPS: usize = 1;
 pub const DEFAULT_ACCESS_TOKEN_TTL_SECS: u64 = 900;
 pub const DEFAULT_REFRESH_TOKEN_TTL_SECS: u64 = 2_592_000;
 pub const DEFAULT_MAGIC_LINK_TTL_SECS: u64 = 900;
@@ -72,9 +73,17 @@ pub enum ConfigError {
         key: &'static str,
         value: String,
     },
+    InvalidNonNegativeInt {
+        key: &'static str,
+        value: String,
+    },
     InvalidUrl {
         key: &'static str,
         message: &'static str,
+    },
+    InvalidModelId {
+        key: &'static str,
+        value: String,
     },
     PaidTierRequired,
     MissingSecret {
@@ -96,7 +105,11 @@ impl fmt::Display for ConfigError {
             Self::InvalidPositiveInt { key, value } => {
                 write!(f, "invalid positive integer value for {key}: '{value}'")
             }
+            Self::InvalidNonNegativeInt { key, value } => {
+                write!(f, "invalid non-negative integer value for {key}: '{value}'")
+            }
             Self::InvalidUrl { key, message } => write!(f, "invalid {key}: {message}"),
+            Self::InvalidModelId { key, value } => write!(f, "invalid {key}: '{value}'"),
             Self::PaidTierRequired => write!(
                 f,
                 "GEMINI_PAID_TIER=true is required in staging and production environments to ensure zero-retention opt-out"
@@ -126,7 +139,7 @@ pub struct AppConfig {
     pub host: String,
     pub port: u16,
     pub database_url: String,
-    pub database_auth_token: Option<String>,
+    pub database_auth_token: Option<Zeroizing<String>>,
     pub cors_allowed_origins: Vec<String>,
     pub auto_migrate: bool,
     pub gemini_api_key: Option<Zeroizing<String>>,
@@ -140,6 +153,7 @@ pub struct AppConfig {
     pub stage2_timeout_ms: u64,
     pub sse_keep_alive_secs: u64,
     pub burst_limit_per_minute: usize,
+    pub trusted_proxy_hops: usize,
     pub access_token_ttl_secs: u64,
     pub refresh_token_ttl_secs: u64,
     pub magic_link_ttl_secs: u64,
@@ -198,6 +212,7 @@ impl fmt::Debug for AppConfig {
             .field("stage2_timeout_ms", &self.stage2_timeout_ms)
             .field("sse_keep_alive_secs", &self.sse_keep_alive_secs)
             .field("burst_limit_per_minute", &self.burst_limit_per_minute)
+            .field("trusted_proxy_hops", &self.trusted_proxy_hops)
             .field("access_token_ttl_secs", &self.access_token_ttl_secs)
             .field("refresh_token_ttl_secs", &self.refresh_token_ttl_secs)
             .field("magic_link_ttl_secs", &self.magic_link_ttl_secs)
@@ -262,7 +277,7 @@ impl AppConfig {
 
         let database_url =
             get("TURSO_DATABASE_URL").unwrap_or_else(|| DEFAULT_DATABASE_URL.to_owned());
-        let database_auth_token = get("TURSO_AUTH_TOKEN");
+        let database_auth_token = get("TURSO_AUTH_TOKEN").map(Zeroizing::new);
 
         let cors_allowed_origins = parse_cors_origins(get("CORS_ALLOWED_ORIGINS").as_deref());
 
@@ -291,8 +306,20 @@ impl AppConfig {
 
         let gemini_filter_model =
             get("GEMINI_FILTER_MODEL").unwrap_or_else(|| DEFAULT_GEMINI_FILTER_MODEL.to_owned());
+        if !is_valid_model_id(&gemini_filter_model) {
+            return Err(ConfigError::InvalidModelId {
+                key: "GEMINI_FILTER_MODEL",
+                value: gemini_filter_model,
+            });
+        }
         let gemini_premium_model =
             get("GEMINI_PREMIUM_MODEL").unwrap_or_else(|| DEFAULT_GEMINI_PREMIUM_MODEL.to_owned());
+        if !is_valid_model_id(&gemini_premium_model) {
+            return Err(ConfigError::InvalidModelId {
+                key: "GEMINI_PREMIUM_MODEL",
+                value: gemini_premium_model,
+            });
+        }
         let gemini_verify_models_on_startup = match get("GEMINI_VERIFY_MODELS_ON_STARTUP") {
             Some(raw) => parse_bool("GEMINI_VERIFY_MODELS_ON_STARTUP", &raw)?,
             None => false,
@@ -321,6 +348,10 @@ impl AppConfig {
                 })?
             }
             None => DEFAULT_BURST_LIMIT_PER_MINUTE,
+        };
+        let trusted_proxy_hops = match get("TRUSTED_PROXY_HOPS") {
+            Some(raw) => parse_non_negative_usize("TRUSTED_PROXY_HOPS", &raw)?,
+            None => DEFAULT_TRUSTED_PROXY_HOPS,
         };
 
         let access_token_ttl_secs = match get("ACCESS_TOKEN_TTL_SECS") {
@@ -420,6 +451,7 @@ impl AppConfig {
             stage2_timeout_ms,
             sse_keep_alive_secs,
             burst_limit_per_minute,
+            trusted_proxy_hops,
             access_token_ttl_secs,
             refresh_token_ttl_secs,
             magic_link_ttl_secs,
@@ -534,6 +566,43 @@ impl AppConfig {
                     key: "CLEANUP_BEARER_TOKEN",
                 });
             }
+
+            for (key, url) in [
+                ("APP_PUBLIC_URL", self.app_public_url.as_str()),
+                ("APPLE_JWKS_URL", self.apple_jwks_url.as_str()),
+                ("APPLE_TOKEN_URL", self.apple_token_url.as_str()),
+                ("APPLE_REVOKE_URL", self.apple_revoke_url.as_str()),
+                ("GOOGLE_JWKS_URL", self.google_jwks_url.as_str()),
+                ("RESEND_API_BASE_URL", self.resend_api_base_url.as_str()),
+            ] {
+                if !url.starts_with("https://") {
+                    return Err(ConfigError::InvalidUrl {
+                        key,
+                        message: "must use https:// in staging and production",
+                    });
+                }
+            }
+
+            if self.database_url.trim().starts_with("http://") {
+                return Err(ConfigError::InvalidUrl {
+                    key: "TURSO_DATABASE_URL",
+                    message: "must not use plaintext http:// in staging and production",
+                });
+            }
+
+            if self.jwt_secret.as_str() == self.ip_hash_secret.as_str() {
+                return Err(ConfigError::WeakSecret {
+                    key: "IP_HASH_SECRET",
+                });
+            }
+
+            if let Some(resend_key) = self.resend_api_key.as_deref()
+                && is_placeholder_secret(resend_key)
+            {
+                return Err(ConfigError::WeakSecret {
+                    key: "RESEND_API_KEY",
+                });
+            }
         } else if !self.gemini_paid_tier && self.gemini_api_key.is_some() {
             tracing::warn!(
                 event = "gemini_paid_tier_disabled_dev_only",
@@ -570,6 +639,7 @@ impl AppConfig {
             stage2_timeout_ms: DEFAULT_STAGE2_TIMEOUT_MS,
             sse_keep_alive_secs: DEFAULT_SSE_KEEP_ALIVE_SECS,
             burst_limit_per_minute: DEFAULT_BURST_LIMIT_PER_MINUTE,
+            trusted_proxy_hops: DEFAULT_TRUSTED_PROXY_HOPS,
             access_token_ttl_secs: DEFAULT_ACCESS_TOKEN_TTL_SECS,
             refresh_token_ttl_secs: DEFAULT_REFRESH_TOKEN_TTL_SECS,
             magic_link_ttl_secs: DEFAULT_MAGIC_LINK_TTL_SECS,
@@ -596,6 +666,15 @@ impl AppConfig {
             cleanup_bearer_token: None,
         }
     }
+}
+
+fn is_valid_model_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.contains("..")
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 fn validate_http_url(key: &'static str, value: &str) -> Result<(), ConfigError> {
@@ -654,6 +733,14 @@ fn parse_positive_u64(key: &'static str, raw: &str) -> Result<u64, ConfigError> 
         });
     }
     Ok(parsed)
+}
+
+fn parse_non_negative_usize(key: &'static str, raw: &str) -> Result<usize, ConfigError> {
+    raw.parse::<usize>()
+        .map_err(|_| ConfigError::InvalidNonNegativeInt {
+            key,
+            value: raw.to_owned(),
+        })
 }
 
 fn parse_cors_origins(raw: Option<&str>) -> Vec<String> {
@@ -788,6 +875,7 @@ mod tests {
             ("GEMINI_API_KEY", "real-paid-tier-api-key-123456"),
             ("JWT_SECRET", "prod-jwt-secret-with-more-than-32-chars!!"),
             ("IP_HASH_SECRET", "prod-ip-secret-with-more-than-32-chars!"),
+            ("APP_PUBLIC_URL", "https://tobari-app.com"),
         ]))
         .expect("parse");
         assert_eq!(valid_prod.validate_paid_tier_policy(), Ok(()));

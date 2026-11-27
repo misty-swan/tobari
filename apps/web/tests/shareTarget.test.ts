@@ -4,8 +4,10 @@ import test from 'node:test';
 import {
   consumeSharedTargetPayload,
   handleShareTargetPost,
+  purgeSharedTargetCache,
   SHARE_TARGET_CACHE_NAME,
   SHARE_TARGET_IMAGE_KEY,
+  SHARE_TARGET_MAX_AGE_MS,
   SHARE_TARGET_META_KEY,
 } from '../src/lib/shareTarget.ts';
 
@@ -132,5 +134,59 @@ test('handleShareTargetPost ignores unsupported MIME types while still returning
 
   const payload = await consumeSharedTargetPayload(cacheStorage);
   assert.equal(payload, null);
+  assert.equal(await cacheStorage.has(SHARE_TARGET_CACHE_NAME), false);
+});
+
+test('consumeSharedTargetPayload expires stale share payloads and sanitizes filenames', async () => {
+  const cacheStorage = new MemoryCacheStorage();
+  const createdAt = 1_700_000_000_000;
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  // 1. Expired payload is rejected and cache is purged.
+  const expiredForm = new FormData();
+  expiredForm.append(
+    'screenshot',
+    new File([pngBytes], 'expired.png', { type: 'image/png' }),
+  );
+  expiredForm.append('text', '期限切れの共有テキスト');
+  await handleShareTargetPost(
+    new Request('https://tobari.app/share-target', { method: 'POST', body: expiredForm }),
+    cacheStorage,
+    createdAt,
+  );
+  const expiredPayload = await consumeSharedTargetPayload(
+    cacheStorage,
+    createdAt + SHARE_TARGET_MAX_AGE_MS + 1,
+  );
+  assert.equal(expiredPayload, null);
+  assert.equal(await cacheStorage.has(SHARE_TARGET_CACHE_NAME), false);
+
+  // 2. Long/control-character filename is stripped and capped at 120 characters, and purgeSharedTargetCache clears leftovers.
+  const rawName = `shot\u0000\u0007_${'a'.repeat(160)}.png`;
+  const dirtyForm = new FormData();
+  dirtyForm.append(
+    'screenshot',
+    new File([pngBytes], rawName, { type: 'image/png' }),
+  );
+  await handleShareTargetPost(
+    new Request('https://tobari.app/share-target', { method: 'POST', body: dirtyForm }),
+    cacheStorage,
+    createdAt,
+  );
+  const validPayload = await consumeSharedTargetPayload(cacheStorage, createdAt + 1000);
+  assert.ok(validPayload);
+  assert.ok(validPayload.imageName);
+  assert.equal(validPayload.imageName.includes('\u0000'), false);
+  assert.equal(validPayload.imageName.includes('\u0007'), false);
+  assert.ok(validPayload.imageName.length <= 120);
+
+  // Explicit purge cleans up unconsumed cache entries.
+  await handleShareTargetPost(
+    new Request('https://tobari.app/share-target', { method: 'POST', body: dirtyForm }),
+    cacheStorage,
+    createdAt,
+  );
+  assert.equal(await cacheStorage.has(SHARE_TARGET_CACHE_NAME), true);
+  await purgeSharedTargetCache(cacheStorage);
   assert.equal(await cacheStorage.has(SHARE_TARGET_CACHE_NAME), false);
 });

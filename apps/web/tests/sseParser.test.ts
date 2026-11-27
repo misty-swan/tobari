@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   consumeTobariSseStream,
   createSseLineParser,
+  MAX_SSE_BUFFER_CHARS,
   type RawSseFrame,
   type TobariSseEvent,
 } from '../src/lib/sseParser.ts';
@@ -108,4 +109,10 @@ test('consumeTobariSseStream parses mid-stream error events without failing stre
   if (events[1].event === 'error') {
     assert.equal(events[1].data.code, 'IMAGE_UNREADABLE');
   }
+});
+
+test('createSseLineParser rejects unbounded lines exceeding MAX_SSE_BUFFER_CHARS', () => {
+  const parser = createSseLineParser(() => {});
+  const oversized = 'x'.repeat(MAX_SSE_BUFFER_CHARS + 1);
+  assert.throws(() => parser.push(oversized), /SSE_BUFFER_LIMIT_EXCEEDED/);
 });

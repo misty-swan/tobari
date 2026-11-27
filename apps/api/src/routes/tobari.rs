@@ -1,9 +1,9 @@
-use std::{sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     Extension, Json,
     extract::{
-        Multipart, State,
+        ConnectInfo, Multipart, State,
         multipart::{MultipartError, MultipartRejection},
         rejection::JsonRejection,
     },
@@ -25,24 +25,34 @@ use crate::{
     llm::types::{RefineRequest, RefineResponse, RelationshipInput, Stance},
     pipeline::{run_refine_pipeline, start_filter_sse},
     quota::{
-        QuotaResponse, build_quota_response, evaluate_filter_plan, evaluate_refine_plan,
-        load_quota_snapshot,
+        QuotaResponse, build_quota_response, load_quota_snapshot, reserve_filter_slot,
+        reserve_refine_slot,
     },
     state::AppState,
     telemetry::RequestId,
 };
 
 const MAX_FILTER_TEXT_CHARS: usize = 4000;
+const MAX_FILTER_TEXT_BYTES: usize = 32 * 1024;
+const MAX_MULTIPART_FIELDS: usize = 16;
+const MAX_SMALL_FIELD_BYTES: usize = 64;
 
 /// `GET /v1/tobari/quota` returning daily/trial/fair-use quota details.
 pub async fn get_quota(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> Result<Json<QuotaResponse>, ApiError> {
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
-    let caller = extract_caller_allow_guest(&headers, &state, &period.daily_key).await?;
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let caller = extract_caller_allow_guest(&headers, peer_ip, &state, &period.daily_key).await?;
 
+    if let Caller::Guest { ip_hash, .. } = &caller {
+        state
+            .burst_limiter
+            .check_and_record(&format!("guest_ip:{ip_hash}"), now_unix_secs)?;
+    }
     state
         .burst_limiter
         .check_and_record(&caller.subject_key(), now_unix_secs)?;
@@ -62,23 +72,31 @@ pub async fn post_refine(
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
 
-    let user = extract_authenticated_user(&headers, &state).await?;
-    let caller = Caller::User(user.clone());
-
+    let mut user = extract_authenticated_user(&headers, &state).await?;
     state
         .burst_limiter
-        .check_and_record(&caller.subject_key(), now_unix_secs)?;
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
 
     let Json(req) = body.map_err(|_| {
         ApiError::invalid_input("リクエスト JSON の形式またはフィールド値が不正です。")
     })?;
     req.validate()?;
 
-    let snapshot = load_quota_snapshot(&state.db, &caller, &period).await?;
-    let plan = evaluate_refine_plan(&user, &snapshot)?;
+    let (plan, quota_guard) =
+        reserve_refine_slot(&state.db, &state.inflight_quota, &mut user, &period).await?;
+    let caller = Caller::User(user.clone());
 
-    let response =
-        run_refine_pipeline(&state, &user.id, &caller, &period, plan, &req, &request_id).await?;
+    let response = run_refine_pipeline(
+        &state,
+        &user.id,
+        &caller,
+        &period,
+        plan,
+        quota_guard,
+        &req,
+        &request_id,
+    )
+    .await?;
     Ok(Json(response))
 }
 
@@ -86,6 +104,7 @@ pub async fn post_refine(
 pub async fn post_filter(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     request_id_ext: Option<Extension<RequestId>>,
     multipart_res: Result<Multipart, MultipartRejection>,
 ) -> Result<Response, ApiError> {
@@ -93,14 +112,21 @@ pub async fn post_filter(
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
 
-    let caller = extract_caller_allow_guest(&headers, &state, &period.daily_key).await?;
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let mut caller =
+        extract_caller_allow_guest(&headers, peer_ip, &state, &period.daily_key).await?;
 
+    if let Caller::Guest { ip_hash, .. } = &caller {
+        state
+            .burst_limiter
+            .check_and_record(&format!("guest_ip:{ip_hash}"), now_unix_secs)?;
+    }
     state
         .burst_limiter
         .check_and_record(&caller.subject_key(), now_unix_secs)?;
 
-    let snapshot = load_quota_snapshot(&state.db, &caller, &period).await?;
-    let plan = evaluate_filter_plan(&caller, &snapshot)?;
+    let (snapshot, plan, quota_guard) =
+        reserve_filter_slot(&state.db, &state.inflight_quota, &mut caller, &period).await?;
 
     let mut multipart = multipart_res.map_err(|_| {
         ApiError::bad_request("multipart/form-data 形式でリクエストを送信してください。")
@@ -111,7 +137,14 @@ pub async fn post_filter(
     let mut relationship = RelationshipInput::default();
     let mut stance = Stance::default();
 
+    let mut field_count: usize = 0;
     while let Some(field) = multipart.next_field().await.map_err(map_multipart_error)? {
+        field_count += 1;
+        if field_count > MAX_MULTIPART_FIELDS {
+            return Err(ApiError::invalid_input(
+                "multipart フィールド数が上限を超えています。",
+            ));
+        }
         let Some(name) = field.name().map(str::to_owned) else {
             continue;
         };
@@ -138,8 +171,17 @@ pub async fn post_filter(
                         "text フィールドは1つだけ指定してください。",
                     ));
                 }
-                let value = Zeroizing::new(field.text().await.map_err(map_multipart_error)?);
-                let trimmed = value.trim();
+                let raw_bytes =
+                    Zeroizing::new(field.bytes().await.map_err(map_multipart_error)?.to_vec());
+                if raw_bytes.len() > MAX_FILTER_TEXT_BYTES {
+                    return Err(ApiError::invalid_input(
+                        "text は 1〜4000 文字で指定してください。",
+                    ));
+                }
+                let value_str = std::str::from_utf8(&raw_bytes).map_err(|_| {
+                    ApiError::invalid_input("text は有効な UTF-8 文字列で指定してください。")
+                })?;
+                let trimmed = value_str.trim();
                 if trimmed.is_empty() || trimmed.chars().count() > MAX_FILTER_TEXT_CHARS {
                     return Err(ApiError::invalid_input(
                         "text は 1〜4000 文字で指定してください。",
@@ -148,13 +190,23 @@ pub async fn post_filter(
                 text = Some(Zeroizing::new(trimmed.to_owned()));
             }
             "relationship" => {
-                let value = field.text().await.map_err(map_multipart_error)?;
-                relationship = RelationshipInput::parse(&value)
+                let raw_bytes = field.bytes().await.map_err(map_multipart_error)?;
+                if raw_bytes.len() > MAX_SMALL_FIELD_BYTES {
+                    return Err(ApiError::invalid_input("relationship の値が不正です。"));
+                }
+                let value = std::str::from_utf8(&raw_bytes)
+                    .map_err(|_| ApiError::invalid_input("relationship の値が不正です。"))?;
+                relationship = RelationshipInput::parse(value)
                     .ok_or_else(|| ApiError::invalid_input("relationship の値が不正です。"))?;
             }
             "stance" => {
-                let value = field.text().await.map_err(map_multipart_error)?;
-                stance = Stance::parse(&value)
+                let raw_bytes = field.bytes().await.map_err(map_multipart_error)?;
+                if raw_bytes.len() > MAX_SMALL_FIELD_BYTES {
+                    return Err(ApiError::invalid_input("stance の値が不正です。"));
+                }
+                let value = std::str::from_utf8(&raw_bytes)
+                    .map_err(|_| ApiError::invalid_input("stance の値が不正です。"))?;
+                stance = Stance::parse(value)
                     .ok_or_else(|| ApiError::invalid_input("stance の値が不正です。"))?;
             }
             _ => {}
@@ -185,6 +237,7 @@ pub async fn post_filter(
         period,
         snapshot,
         plan,
+        quota_guard,
         prepared_input,
         request_id,
     );

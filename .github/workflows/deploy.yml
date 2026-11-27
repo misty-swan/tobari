@@ -20,7 +20,6 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   verify:
@@ -67,6 +66,9 @@ jobs:
     needs: verify
     if: github.event_name == 'workflow_dispatch' || vars.GCP_PROJECT_ID != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     env:
       DEPLOY_ENV: ${{ inputs.environment || vars.APP_ENV || 'production' }}
       GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -112,6 +114,19 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Deploy to Cloud Run (asia-northeast1)
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          VAR_GEMINI_FILTER_MODEL: ${{ vars.GEMINI_FILTER_MODEL || 'gemini-3.5-flash-lite' }}
+          VAR_GEMINI_PREMIUM_MODEL: ${{ vars.GEMINI_PREMIUM_MODEL || 'gemini-4-hydrogen' }}
+          VAR_APP_PUBLIC_URL: ${{ vars.APP_PUBLIC_URL || 'https://tobari.app' }}
+          VAR_CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS || 'https://tobari.app' }}
+          VAR_APPLE_CLIENT_IDS: ${{ vars.APPLE_CLIENT_IDS || '' }}
+          VAR_APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID || '' }}
+          VAR_APPLE_KEY_ID: ${{ vars.APPLE_KEY_ID || '' }}
+          VAR_GOOGLE_CLIENT_IDS: ${{ vars.GOOGLE_CLIENT_IDS || '' }}
+          VAR_MAGIC_LINK_FROM_EMAIL: ${{ vars.MAGIC_LINK_FROM_EMAIL || '帳 - tobari <noreply@tobari.app>' }}
+          VAR_STRIPE_PRICE_ID_MONTHLY: ${{ vars.STRIPE_PRICE_ID_MONTHLY || '' }}
+          VAR_STRIPE_PRICE_ID_YEARLY: ${{ vars.STRIPE_PRICE_ID_YEARLY || '' }}
         run: |
           set -euo pipefail
 
@@ -123,30 +138,40 @@ jobs:
           done
 
           ENV_FILE=$(mktemp)
+          chmod 600 "${ENV_FILE}"
           trap 'rm -f "${ENV_FILE}"' EXIT
-          cat > "${ENV_FILE}" <<EOF
-          APP_ENV: "${DEPLOY_ENV}"
-          AUTO_MIGRATE: "true"
-          GEMINI_PAID_TIER: "true"
-          GEMINI_VERIFY_MODELS_ON_STARTUP: "true"
-          GEMINI_FILTER_MODEL: "${{ vars.GEMINI_FILTER_MODEL || 'gemini-3.5-flash-lite' }}"
-          GEMINI_PREMIUM_MODEL: "${{ vars.GEMINI_PREMIUM_MODEL || 'gemini-4-hydrogen' }}"
-          APP_PUBLIC_URL: "${{ vars.APP_PUBLIC_URL || 'https://tobari.app' }}"
-          CORS_ALLOWED_ORIGINS: "${{ vars.CORS_ALLOWED_ORIGINS || 'https://tobari.app' }}"
-          APPLE_CLIENT_IDS: "${{ vars.APPLE_CLIENT_IDS || '' }}"
-          APPLE_TEAM_ID: "${{ vars.APPLE_TEAM_ID || '' }}"
-          APPLE_KEY_ID: "${{ vars.APPLE_KEY_ID || '' }}"
-          GOOGLE_CLIENT_IDS: "${{ vars.GOOGLE_CLIENT_IDS || '' }}"
-          MAGIC_LINK_FROM_EMAIL: "${{ vars.MAGIC_LINK_FROM_EMAIL || '帳 - tobari <noreply@tobari.app>' }}"
-          STRIPE_PRICE_ID_MONTHLY: "${{ vars.STRIPE_PRICE_ID_MONTHLY || '' }}"
-          STRIPE_PRICE_ID_YEARLY: "${{ vars.STRIPE_PRICE_ID_YEARLY || '' }}"
-          RUST_LOG: "tobari_api=info,tower_http=warn"
-          EOF
+          python3 - "${ENV_FILE}" <<'PY'
+          import json
+          import os
+          import sys
+
+          entries = [
+              ("APP_ENV", os.environ["DEPLOY_ENV"]),
+              ("AUTO_MIGRATE", "true"),
+              ("GEMINI_PAID_TIER", "true"),
+              ("GEMINI_VERIFY_MODELS_ON_STARTUP", "true"),
+              ("GEMINI_FILTER_MODEL", os.environ["VAR_GEMINI_FILTER_MODEL"]),
+              ("GEMINI_PREMIUM_MODEL", os.environ["VAR_GEMINI_PREMIUM_MODEL"]),
+              ("APP_PUBLIC_URL", os.environ["VAR_APP_PUBLIC_URL"]),
+              ("CORS_ALLOWED_ORIGINS", os.environ["VAR_CORS_ALLOWED_ORIGINS"]),
+              ("APPLE_CLIENT_IDS", os.environ["VAR_APPLE_CLIENT_IDS"]),
+              ("APPLE_TEAM_ID", os.environ["VAR_APPLE_TEAM_ID"]),
+              ("APPLE_KEY_ID", os.environ["VAR_APPLE_KEY_ID"]),
+              ("GOOGLE_CLIENT_IDS", os.environ["VAR_GOOGLE_CLIENT_IDS"]),
+              ("MAGIC_LINK_FROM_EMAIL", os.environ["VAR_MAGIC_LINK_FROM_EMAIL"]),
+              ("STRIPE_PRICE_ID_MONTHLY", os.environ["VAR_STRIPE_PRICE_ID_MONTHLY"]),
+              ("STRIPE_PRICE_ID_YEARLY", os.environ["VAR_STRIPE_PRICE_ID_YEARLY"]),
+              ("RUST_LOG", "tobari_api=info,tower_http=warn"),
+          ]
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              for key, val in entries:
+                  f.write(f"{key}: {json.dumps(val, ensure_ascii=False)}\n")
+          PY
 
           gcloud run deploy "${CLOUD_RUN_SERVICE}" \
             --project="${GCP_PROJECT_ID}" \
             --region="${GCP_REGION}" \
-            --image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/tobari-api:${{ github.sha }}" \
+            --image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/tobari-api:${GITHUB_SHA}" \
             --platform=managed \
             --execution-environment=gen2 \
             --min-instances=0 \
@@ -211,22 +236,25 @@ jobs:
           CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
         run: |
           set -euo pipefail
-          STATUS=$(curl -sS -o /tmp/cf_pages_get.json -w '%{http_code}' \
+          RESPONSE_FILE=$(mktemp)
+          trap 'rm -f "${RESPONSE_FILE}"' EXIT
+          STATUS=$(curl -sS -o "${RESPONSE_FILE}" -w '%{http_code}' \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${CLOUDFLARE_PAGES_PROJECT}")
           if [ "${STATUS}" = "200" ]; then
             echo "Cloudflare Pages project '${CLOUDFLARE_PAGES_PROJECT}' already exists."
           elif [ "${STATUS}" = "404" ]; then
             echo "Creating Cloudflare Pages project '${CLOUDFLARE_PAGES_PROJECT}'..."
+            PAYLOAD=$(jq -n --arg name "${CLOUDFLARE_PAGES_PROJECT}" --arg branch "main" '{name: $name, production_branch: $branch}')
             curl -fsS -X POST \
               -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
               -H "Content-Type: application/json" \
-              -d "{\"name\":\"${CLOUDFLARE_PAGES_PROJECT}\",\"production_branch\":\"main\"}" \
+              -d "${PAYLOAD}" \
               "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects" >/dev/null
             echo "Created Cloudflare Pages project '${CLOUDFLARE_PAGES_PROJECT}'."
           else
             echo "::error::Failed to query Cloudflare Pages project (HTTP ${STATUS}):"
-            cat /tmp/cf_pages_get.json
+            cat "${RESPONSE_FILE}"
             exit 1
           fi
 

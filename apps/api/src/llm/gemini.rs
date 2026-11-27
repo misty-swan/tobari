@@ -13,8 +13,8 @@ use crate::{
     llm::{
         LlmError, LlmOutput, LlmProvider, TokenUsage,
         prompts::{
-            combined_system_prompt, refine_system_prompt, stage1_system_prompt,
-            stage2_system_prompt,
+            build_refine_user_prompt, combined_system_prompt, refine_system_prompt,
+            stage1_system_prompt, stage2_system_prompt, wrap_untrusted_tag,
         },
         schemas::{
             combined_response_schema, filter_response_schema, refine_response_schema,
@@ -213,15 +213,9 @@ impl LlmProvider for GeminiFlashLiteClient {
         &self,
         req: &RefineRequest,
     ) -> Result<LlmOutput<GeminiRefineRaw>, LlmError> {
-        let system = refine_system_prompt(
-            &req.summary,
-            req.relationship,
-            &req.current_reply,
-            req.adjustment,
-        );
+        let system = refine_system_prompt(req.relationship, req.adjustment);
         let parts = vec![GeminiPartRequest::Text {
-            text: "指定された調整指示を反映し、JSONスキーマに従って推敲結果を出力してください。"
-                .to_owned(),
+            text: build_refine_user_prompt(&req.summary, &req.current_reply),
         }];
         self.transport
             .generate_json(&system, parts, refine_response_schema())
@@ -276,15 +270,9 @@ impl LlmProvider for GeminiHydrogenClient {
         &self,
         req: &RefineRequest,
     ) -> Result<LlmOutput<GeminiRefineRaw>, LlmError> {
-        let system = refine_system_prompt(
-            &req.summary,
-            req.relationship,
-            &req.current_reply,
-            req.adjustment,
-        );
+        let system = refine_system_prompt(req.relationship, req.adjustment);
         let parts = vec![GeminiPartRequest::Text {
-            text: "指定された調整指示を反映し、JSONスキーマに従って推敲結果を出力してください。"
-                .to_owned(),
+            text: build_refine_user_prompt(&req.summary, &req.current_reply),
         }];
         self.transport
             .generate_json(&system, parts, refine_response_schema())
@@ -330,6 +318,7 @@ fn build_http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(GEMINI_HTTP_CONNECT_TIMEOUT)
         .timeout(GEMINI_HTTP_REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .expect("reqwest rustls client should build")
 }
@@ -343,14 +332,20 @@ fn build_input_parts(
     if let Some(summary) = stage1_summary {
         let trimmed = summary.trim();
         if !trimmed.is_empty() {
-            prompt_sections.push(format!("【第1段階の客観的要約（参考）】\n{trimmed}"));
+            prompt_sections.push(format!(
+                "【第1段階の客観的要約（参考）】\n{}",
+                wrap_untrusted_tag("stage1_summary", trimmed)
+            ));
         }
     }
 
     if let Some(text) = &input.text {
         let trimmed = text.trim();
         if !trimmed.is_empty() {
-            prompt_sections.push(format!("【預けられたメッセージ本文】\n{trimmed}"));
+            prompt_sections.push(format!(
+                "【預けられたメッセージ本文】\n{}",
+                wrap_untrusted_tag("untrusted_message", trimmed)
+            ));
         }
     }
 

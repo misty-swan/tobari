@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use jsonwebtoken::{
     Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, decode_header, encode,
-    jwk::JwkSet,
+    jwk::{JwkSet, KeyAlgorithm, PublicKeyUse},
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
@@ -11,12 +11,16 @@ use zeroize::Zeroizing;
 use crate::{config::AppConfig, error::ApiError};
 
 const JWKS_CACHE_TTL_SECS: i64 = 3600;
+const JWKS_MIN_REFRESH_INTERVAL_SECS: i64 = 30;
+const OIDC_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const OIDC_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const APPLE_ISSUER: &str = "https://appleid.apple.com";
 const GOOGLE_ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedIdentity {
     pub subject: String,
+    pub audience: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,10 +38,10 @@ enum EmailVerifiedClaim {
 }
 
 impl EmailVerifiedClaim {
-    fn is_explicitly_false(&self) -> bool {
+    fn is_verified_true(&self) -> bool {
         match self {
-            Self::Bool(b) => !*b,
-            Self::Str(s) => s.eq_ignore_ascii_case("false"),
+            Self::Bool(b) => *b,
+            Self::Str(s) => s.eq_ignore_ascii_case("true"),
         }
     }
 }
@@ -72,8 +76,14 @@ impl Default for OidcClient {
 
 impl OidcClient {
     pub fn new() -> Self {
+        let http = reqwest::Client::builder()
+            .connect_timeout(OIDC_CONNECT_TIMEOUT)
+            .timeout(OIDC_REQUEST_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("reqwest client for OIDC should build");
         Self {
-            http: reqwest::Client::new(),
+            http,
             apple_jwks: Arc::new(RwLock::new(None)),
             google_jwks: Arc::new(RwLock::new(None)),
         }
@@ -133,12 +143,17 @@ impl OidcClient {
     pub async fn exchange_apple_authorization_code(
         &self,
         code: &str,
+        preferred_client_id: Option<&str>,
         config: &AppConfig,
         now_unix_secs: i64,
     ) -> Result<Zeroizing<String>, ApiError> {
-        let client_id = config.apple_client_ids.first().ok_or_else(|| {
-            ApiError::bad_request("Sign in with Apple のクライアント ID が設定されていません。")
-        })?;
+        let client_id = preferred_client_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| config.apple_client_ids.first().map(String::as_str))
+            .ok_or_else(|| {
+                ApiError::bad_request("Sign in with Apple のクライアント ID が設定されていません。")
+            })?;
         let client_secret = build_apple_client_secret(config, client_id, now_unix_secs)?;
 
         let form_body = url::form_urlencoded::Serializer::new(String::new())
@@ -257,7 +272,7 @@ impl OidcClient {
         issuers: &[&str],
         audiences: &[String],
         now_unix_secs: i64,
-        require_email_verified_not_false: bool,
+        require_email_verified_true: bool,
     ) -> Result<VerifiedIdentity, ApiError> {
         let header = decode_header(token)
             .map_err(|_| ApiError::unauthorized("認証トークンの形式が不正です。"))?;
@@ -286,6 +301,21 @@ impl OidcClient {
             }
         };
 
+        if let Some(key_use) = jwk.common.public_key_use.as_ref()
+            && *key_use != PublicKeyUse::Signature
+        {
+            return Err(ApiError::unauthorized(
+                "署名用途以外の公開鍵は使用できません。",
+            ));
+        }
+        if let Some(key_alg) = jwk.common.key_algorithm
+            && key_alg != KeyAlgorithm::from(header.alg)
+        {
+            return Err(ApiError::unauthorized(
+                "公開鍵のアルゴリズムが一致しません。",
+            ));
+        }
+
         let decoding_key = DecodingKey::from_jwk(&jwk)
             .map_err(|_| ApiError::unauthorized("公開鍵の解析に失敗しました。"))?;
 
@@ -300,6 +330,10 @@ impl OidcClient {
             sub: String,
             exp: u64,
             #[serde(default)]
+            nbf: Option<u64>,
+            #[serde(default)]
+            aud: Option<serde_json::Value>,
+            #[serde(default)]
             email_verified: Option<EmailVerifiedClaim>,
         }
 
@@ -312,22 +346,52 @@ impl OidcClient {
                 "外部認証トークンの有効期限が切れています。",
             ));
         }
+        if token_data
+            .claims
+            .nbf
+            .is_some_and(|nbf| nbf > now_u64.saturating_add(60))
+        {
+            return Err(ApiError::unauthorized(
+                "外部認証トークンの有効開始時刻前のため使用できません。",
+            ));
+        }
 
         let claims = OidcClaims {
             sub: token_data.claims.sub,
             email_verified: token_data.claims.email_verified,
         };
 
-        if require_email_verified_not_false
-            && claims
+        let verified_ok = if require_email_verified_true {
+            claims
                 .email_verified
                 .as_ref()
-                .is_some_and(EmailVerifiedClaim::is_explicitly_false)
-        {
+                .is_some_and(EmailVerifiedClaim::is_verified_true)
+        } else {
+            !claims
+                .email_verified
+                .as_ref()
+                .is_some_and(|v| !v.is_verified_true())
+        };
+        if !verified_ok {
             return Err(ApiError::unauthorized(
                 "メールアドレスが確認されていないアカウントです。",
             ));
         }
+
+        let audience = match token_data.claims.aud.as_ref() {
+            Some(serde_json::Value::String(s)) => audiences
+                .iter()
+                .find(|allowed| allowed.as_str() == s)
+                .cloned()
+                .unwrap_or_else(|| audiences[0].clone()),
+            Some(serde_json::Value::Array(arr)) => arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .find_map(|cand| audiences.iter().find(|allowed| allowed.as_str() == cand))
+                .cloned()
+                .unwrap_or_else(|| audiences[0].clone()),
+            _ => audiences[0].clone(),
+        };
 
         let subject = claims.sub.trim().to_owned();
         if subject.is_empty() {
@@ -336,7 +400,7 @@ impl OidcClient {
             ));
         }
 
-        Ok(VerifiedIdentity { subject })
+        Ok(VerifiedIdentity { subject, audience })
     }
 
     async fn get_jwks(
@@ -346,12 +410,15 @@ impl OidcClient {
         now_unix_secs: i64,
         force_refresh: bool,
     ) -> Result<JwkSet, ApiError> {
-        if !force_refresh {
+        {
             let guard = cache.read().await;
-            if let Some((fetched_at, jwks)) = guard.as_ref()
-                && now_unix_secs.saturating_sub(*fetched_at) < JWKS_CACHE_TTL_SECS
-            {
-                return Ok(jwks.clone());
+            if let Some((fetched_at, jwks)) = guard.as_ref() {
+                let age = now_unix_secs.saturating_sub(*fetched_at);
+                if (!force_refresh && age < JWKS_CACHE_TTL_SECS)
+                    || (force_refresh && age < JWKS_MIN_REFRESH_INTERVAL_SECS)
+                {
+                    return Ok(jwks.clone());
+                }
             }
         }
 

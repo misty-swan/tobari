@@ -107,7 +107,11 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/internal/cleanup", post(routes::internal::post_cleanup))
         .fallback(routes::not_found)
-        .layer(middleware::from_fn(telemetry::zero_retention_request_log))
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            telemetry::zero_retention_request_log,
+        ))
         .layer(cors)
         .layer(SetSensitiveResponseHeadersLayer::new([header::SET_COOKIE]))
         .layer(SetSensitiveRequestHeadersLayer::new([

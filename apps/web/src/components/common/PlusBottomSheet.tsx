@@ -12,6 +12,7 @@ import {
   buildBillingCancelUrl,
   buildBillingPortalReturnUrl,
   buildBillingSuccessUrl,
+  isSafeStripeRedirectUrl,
   isWebBillingAllowed,
   isWebBillingCheckoutEnabled,
 } from '../../lib/billingData';
@@ -91,6 +92,9 @@ export function PlusBottomSheet() {
         success_url: buildBillingSuccessUrl(origin),
         cancel_url: buildBillingCancelUrl(origin),
       });
+      if (!isSafeStripeRedirectUrl(res.checkout_url)) {
+        throw new Error('UNSAFE_BILLING_REDIRECT_URL');
+      }
       window.location.assign(res.checkout_url);
     } catch (err) {
       setSubmitting(false);
@@ -112,6 +116,9 @@ export function PlusBottomSheet() {
       const res = await createBillingPortal({
         return_url: buildBillingPortalReturnUrl(window.location.origin),
       });
+      if (!isSafeStripeRedirectUrl(res.portal_url)) {
+        throw new Error('UNSAFE_BILLING_REDIRECT_URL');
+      }
       window.location.assign(res.portal_url);
     } catch (err) {
       setSubmitting(false);

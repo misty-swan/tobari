@@ -14,6 +14,8 @@ use crate::{auth::PlanTier, clock::format_utc_iso8601, config::AppConfig, error:
 type HmacSha256 = Hmac<Sha256>;
 
 const STRIPE_TIMEOUT: Duration = Duration::from_secs(15);
+const STRIPE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_STRIPE_V1_SIGNATURES: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StripeSubscriptionDetails {
@@ -39,7 +41,9 @@ impl Default for StripeClient {
 impl StripeClient {
     pub fn new() -> Self {
         let http = Client::builder()
+            .connect_timeout(STRIPE_CONNECT_TIMEOUT)
             .timeout(STRIPE_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("reqwest client for Stripe should build");
         Self { http }
@@ -216,11 +220,19 @@ impl StripeClient {
             )
         })?;
 
-        let endpoint = format!(
-            "{}/v1/subscriptions/{}",
-            config.stripe_api_base_url,
-            subscription_id.trim()
-        );
+        let sub_id = subscription_id.trim();
+        if sub_id.is_empty()
+            || sub_id.len() > 128
+            || !sub_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err(ApiError::invalid_input(
+                "サブスクリプション ID の形式が不正です。",
+            ));
+        }
+
+        let endpoint = format!("{}/v1/subscriptions/{sub_id}", config.stripe_api_base_url);
 
         let response = self
             .http
@@ -269,7 +281,24 @@ pub fn validate_redirect_url(config: &AppConfig, raw: &str) -> Result<String, Ap
     let parsed = Url::parse(trimmed)
         .map_err(|_| ApiError::invalid_input("有効な URL 形式で指定してください。"))?;
 
-    if parsed.scheme() != "https" && parsed.scheme() != "http" {
+    if config.app_env.is_production_like() {
+        if parsed.scheme() != "https" {
+            return Err(ApiError::invalid_input(
+                "遷移先 URL は https:// である必要があります。",
+            ));
+        }
+        let is_loopback = match parsed.host() {
+            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+            None => true,
+        };
+        if is_loopback {
+            return Err(ApiError::invalid_input(
+                "本番環境では localhost への遷移は許可されていません。",
+            ));
+        }
+    } else if parsed.scheme() != "https" && parsed.scheme() != "http" {
         return Err(ApiError::invalid_input(
             "遷移先 URL は http:// または https:// である必要があります。",
         ));
@@ -322,11 +351,25 @@ pub fn verify_stripe_signature(
         let val = val.trim();
         match key.trim() {
             "t" => {
-                if let Ok(ts) = val.parse::<i64>() {
-                    timestamp = Some(ts);
+                if timestamp.is_some() {
+                    return Err(ApiError::bad_request(
+                        "Stripe-Signature ヘッダのタイムスタンプが重複しています。",
+                    ));
                 }
+                let ts = val.parse::<i64>().map_err(|_| {
+                    ApiError::bad_request("Stripe-Signature ヘッダのタイムスタンプが不正です。")
+                })?;
+                timestamp = Some(ts);
             }
             "v1" if !val.is_empty() => {
+                if signatures.len() >= MAX_STRIPE_V1_SIGNATURES
+                    || val.len() != 64
+                    || !val.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(ApiError::bad_request(
+                        "Stripe-Signature ヘッダの署名形式が不正です。",
+                    ));
+                }
                 signatures.push(val);
             }
             _ => {}

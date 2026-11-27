@@ -69,6 +69,7 @@ impl DbPool {
             let token = config
                 .database_auth_token
                 .as_deref()
+                .map(String::as_str)
                 .map(str::trim)
                 .filter(|t| !t.is_empty())
                 .ok_or_else(|| {

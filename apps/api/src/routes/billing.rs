@@ -324,7 +324,7 @@ pub async fn post_stripe_webhook(
     let now_iso = format_utc_iso8601(now_unix_secs);
 
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 
@@ -343,16 +343,20 @@ pub async fn post_stripe_webhook(
     }
 
     if let Some(mutation) = pending_mutation {
-        let resolved_user_id = match mutation.user_id {
-            Some(uid) => Some(uid),
-            None => {
-                lookup_user_id_for_stripe_sub(
-                    &tx,
-                    &mutation.subscription_id,
-                    mutation.customer_id.as_deref(),
-                )
-                .await?
-            }
+        let existing_owner = lookup_subscription_owner(&tx, &mutation.subscription_id).await?;
+        let resolved_user_id = match existing_owner {
+            Some(owner) => Some(owner),
+            None => match mutation.user_id {
+                Some(uid) => Some(uid),
+                None => {
+                    lookup_user_id_for_stripe_sub(
+                        &tx,
+                        &mutation.subscription_id,
+                        mutation.customer_id.as_deref(),
+                    )
+                    .await?
+                }
+            },
         };
 
         if let Some(user_id) = resolved_user_id
@@ -502,6 +506,29 @@ async fn resolve_stripe_mutation(
         }
         _ => Ok(None),
     }
+}
+
+async fn lookup_subscription_owner(
+    tx: &libsql::Transaction,
+    subscription_id: &str,
+) -> Result<Option<String>, ApiError> {
+    let mut rows = tx
+        .query(
+            "SELECT user_id
+             FROM subscriptions
+             WHERE billing_provider = 'stripe'
+               AND external_subscription_id = ?1
+             LIMIT 1;",
+            [subscription_id.to_owned()],
+        )
+        .await
+        .map_err(|_| ApiError::db_unavailable())?;
+
+    if let Some(row) = rows.next().await.map_err(|_| ApiError::db_unavailable())? {
+        let uid: String = row.get(0).map_err(|_| ApiError::db_unavailable())?;
+        return Ok(Some(uid));
+    }
+    Ok(None)
 }
 
 async fn lookup_user_id_for_stripe_sub(

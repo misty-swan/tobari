@@ -29,7 +29,7 @@ pub async fn run_periodic_cleanup(
 
     let conn = db.connect().await.map_err(|_| ApiError::db_unavailable())?;
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 

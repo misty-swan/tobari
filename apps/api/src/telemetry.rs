@@ -1,13 +1,15 @@
 use std::time::Instant;
 
 use axum::{
-    extract::{MatchedPath, Request},
+    extract::{MatchedPath, Request, State},
     http::{HeaderName, HeaderValue, header},
     middleware::Next,
     response::Response,
 };
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
+
+use crate::state::AppState;
 
 const REQUEST_ID_HEADER: &str = "x-request-id";
 const DEFAULT_LOG_FILTER: &str = "tobari_api=info,tower_http=warn";
@@ -41,7 +43,11 @@ pub fn safe_route_label(matched_path: Option<&MatchedPath>) -> &str {
 /// Logs strictly non-PII operational metadata (`request_id`, `method`, `route`,
 /// `http_status`, `latency_ms`) and never reads headers, queries, raw paths,
 /// request bodies, response bodies, `share_slug`, or email addresses.
-pub async fn zero_retention_request_log(mut req: Request, next: Next) -> Response {
+pub async fn zero_retention_request_log(
+    State(state): State<AppState>,
+    mut req: Request,
+    next: Next,
+) -> Response {
     let request_id = extract_or_generate_request_id(req.headers());
     req.extensions_mut().insert(RequestId(request_id.clone()));
     let method = req.method().as_str().to_owned();
@@ -69,6 +75,16 @@ pub async fn zero_retention_request_log(mut req: Request, next: Next) -> Respons
         HeaderName::from_static("x-frame-options"),
         HeaderValue::from_static("DENY"),
     );
+    headers_mut.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    if state.config.app_env.is_production_like() {
+        headers_mut.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
     if !headers_mut.contains_key(header::CACHE_CONTROL) {
         headers_mut.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }

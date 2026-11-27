@@ -26,8 +26,8 @@ use crate::{
         },
     },
     quota::{
-        FilterExecutionPlan, QuotaSnapshot, RefineExecutionPlan, record_filter_success,
-        record_refine_success, remaining_today_for_caller,
+        FilterExecutionPlan, QuotaReservationGuard, QuotaSnapshot, RefineExecutionPlan,
+        record_filter_success, record_refine_success, remaining_today_for_caller,
     },
     state::AppState,
 };
@@ -86,12 +86,14 @@ impl<T> Drop for AbortOnDrop<T> {
 }
 
 /// Spawn the two-stage or combined SSE filtering pipeline and return its cancellable stream.
+#[allow(clippy::too_many_arguments)]
 pub fn start_filter_sse(
     state: AppState,
     caller: Caller,
     period: JstPeriod,
     snapshot: QuotaSnapshot,
     plan: FilterExecutionPlan,
+    quota_guard: QuotaReservationGuard,
     input: Arc<PreparedInput>,
     request_id: String,
 ) -> CancellableSseStream {
@@ -110,6 +112,7 @@ pub fn start_filter_sse(
                 period,
                 snapshot,
                 plan,
+                quota_guard,
                 input,
                 request_id,
             )
@@ -130,6 +133,7 @@ async fn run_filter_pipeline(
     period: JstPeriod,
     snapshot: QuotaSnapshot,
     plan: FilterExecutionPlan,
+    quota_guard: QuotaReservationGuard,
     input: Arc<PreparedInput>,
     request_id: String,
 ) {
@@ -168,6 +172,7 @@ async fn run_filter_pipeline(
                 &state,
                 &caller,
                 &period,
+                quota_guard,
                 input,
                 &request_id,
                 started,
@@ -183,6 +188,7 @@ async fn run_filter_pipeline(
                 &state,
                 &caller,
                 &period,
+                quota_guard,
                 input,
                 consume_trial_hydrogen,
                 &request_id,
@@ -200,6 +206,7 @@ async fn run_combined_mode(
     state: &AppState,
     caller: &Caller,
     period: &JstPeriod,
+    quota_guard: QuotaReservationGuard,
     input: Arc<PreparedInput>,
     request_id: &str,
     started: Instant,
@@ -260,6 +267,7 @@ async fn run_combined_mode(
         emit_sse_error(tx, "DB_UNAVAILABLE", "利用状況の更新に失敗しました。").await;
         return;
     }
+    quota_guard.commit_and_release();
 
     if !send_sse_json(tx, "filter_result", &filter_event).await {
         return;
@@ -289,6 +297,7 @@ async fn run_parallel_two_stage(
     state: &AppState,
     caller: &Caller,
     period: &JstPeriod,
+    quota_guard: QuotaReservationGuard,
     input: Arc<PreparedInput>,
     consume_trial_hydrogen: bool,
     request_id: &str,
@@ -485,6 +494,7 @@ async fn run_parallel_two_stage(
         emit_sse_error(tx, "DB_UNAVAILABLE", "利用状況の更新に失敗しました。").await;
         return;
     }
+    quota_guard.commit_and_release();
 
     if !send_sse_json(tx, "reply_result", &reply_event).await {
         return;
@@ -509,12 +519,14 @@ async fn run_parallel_two_stage(
 }
 
 /// Execute tone refinement (`POST /v1/tobari/refine`) with Hydrogen -> Flash Lite fallback.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_refine_pipeline(
     state: &AppState,
     user_id: &str,
     caller: &Caller,
     period: &JstPeriod,
     plan: RefineExecutionPlan,
+    quota_guard: QuotaReservationGuard,
     req: &RefineRequest,
     request_id: &str,
 ) -> Result<RefineResponse, ApiError> {
@@ -553,6 +565,7 @@ pub async fn run_refine_pipeline(
                             user_id,
                             caller,
                             period,
+                            quota_guard,
                             mapped,
                             usage,
                             state.hydrogen.model_id(),
@@ -602,6 +615,7 @@ pub async fn run_refine_pipeline(
         user_id,
         caller,
         period,
+        quota_guard,
         response,
         usage,
         model_used,
@@ -619,6 +633,7 @@ async fn commit_and_return_refine(
     user_id: &str,
     caller: &Caller,
     period: &JstPeriod,
+    quota_guard: QuotaReservationGuard,
     response: RefineResponse,
     usage: TokenUsage,
     model_used: &str,
@@ -628,6 +643,7 @@ async fn commit_and_return_refine(
     started: Instant,
 ) -> Result<RefineResponse, ApiError> {
     record_refine_success(&state.db, user_id, period, should_consume_trial).await?;
+    quota_guard.commit_and_release();
 
     tracing::info!(
         event = "tobari_refine_completed",

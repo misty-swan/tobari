@@ -11,8 +11,12 @@ use crate::{
     },
     mailer::{EmailSender, NoopDevEmailSender, ResendEmailSender},
     oauth::OidcClient,
+    quota::InFlightQuotaTracker,
     rate_limit::BurstRateLimiter,
 };
+
+const MAGIC_LINK_EMAIL_LIMIT: usize = 5;
+const MAGIC_LINK_EMAIL_WINDOW_SECS: i64 = 600;
 
 /// Shared application state injected into Axum route handlers.
 #[derive(Clone)]
@@ -22,6 +26,8 @@ pub struct AppState {
     pub flash_lite: Arc<dyn LlmProvider>,
     pub hydrogen: Arc<dyn LlmProvider>,
     pub burst_limiter: Arc<BurstRateLimiter>,
+    pub magic_link_email_limiter: Arc<BurstRateLimiter>,
+    pub inflight_quota: Arc<InFlightQuotaTracker>,
     pub clock: Arc<dyn Clock>,
     pub oauth: Arc<OidcClient>,
     pub mailer: Arc<dyn EmailSender>,
@@ -34,6 +40,11 @@ impl AppState {
             Arc::new(GeminiFlashLiteClient::from_config(&config));
         let hydrogen: Arc<dyn LlmProvider> = Arc::new(GeminiHydrogenClient::from_config(&config));
         let burst_limiter = Arc::new(BurstRateLimiter::new(config.burst_limit_per_minute));
+        let magic_link_email_limiter = Arc::new(BurstRateLimiter::with_window(
+            MAGIC_LINK_EMAIL_LIMIT,
+            MAGIC_LINK_EMAIL_WINDOW_SECS,
+        ));
+        let inflight_quota = Arc::new(InFlightQuotaTracker::new());
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let oauth = Arc::new(OidcClient::new());
         let mailer: Arc<dyn EmailSender> = match ResendEmailSender::from_config(&config) {
@@ -47,6 +58,8 @@ impl AppState {
             flash_lite,
             hydrogen,
             burst_limiter,
+            magic_link_email_limiter,
+            inflight_quota,
             clock,
             oauth,
             mailer,
@@ -70,6 +83,11 @@ impl AppState {
         clock: Arc<dyn Clock>,
     ) -> Self {
         let burst_limiter = Arc::new(BurstRateLimiter::new(config.burst_limit_per_minute));
+        let magic_link_email_limiter = Arc::new(BurstRateLimiter::with_window(
+            MAGIC_LINK_EMAIL_LIMIT,
+            MAGIC_LINK_EMAIL_WINDOW_SECS,
+        ));
+        let inflight_quota = Arc::new(InFlightQuotaTracker::new());
         let oauth = Arc::new(OidcClient::new());
         let mailer: Arc<dyn EmailSender> = match ResendEmailSender::from_config(&config) {
             Some(sender) => Arc::new(sender),
@@ -82,6 +100,8 @@ impl AppState {
             flash_lite,
             hydrogen,
             burst_limiter,
+            magic_link_email_limiter,
+            inflight_quota,
             clock,
             oauth,
             mailer,

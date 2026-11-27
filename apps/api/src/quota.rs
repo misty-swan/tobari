@@ -1,4 +1,8 @@
-use std::fmt::Write as _;
+use std::{
+    collections::HashMap,
+    fmt::Write as _,
+    sync::{Arc, Mutex},
+};
 
 use hmac::{Hmac, KeyInit, Mac};
 use libsql::params;
@@ -6,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
 use crate::{
-    auth::{AuthenticatedUser, Caller, CallerTier, PlanTier},
+    auth::{AuthenticatedUser, Caller, CallerTier, PlanTier, load_user_by_id},
     clock::JstPeriod,
     db::DbPool,
     error::ApiError,
@@ -18,6 +22,411 @@ pub const FREE_DAILY_LIMIT: u32 = 3;
 pub const GUEST_IP_DAILY_LIMIT: u32 = 15;
 pub const FAIR_USE_DAILY_LIMIT: u32 = 50;
 pub const FAIR_USE_MONTHLY_LIMIT: u32 = 500;
+pub const MAX_CONCURRENT_AI_PER_SUBJECT: u32 = 3;
+
+const MAX_INFLIGHT_EPOCHS: usize = 16_384;
+
+#[derive(Default)]
+struct InFlightCounts {
+    subject_inflight: HashMap<String, u32>,
+    subject_filter_inflight: HashMap<String, u32>,
+    subject_refine_inflight: HashMap<String, u32>,
+    guest_ip_inflight: HashMap<String, u32>,
+    trial_hydrogen_inflight: HashMap<String, u32>,
+    trial_refine_inflight: HashMap<String, u32>,
+    commit_epochs: HashMap<String, u64>,
+}
+
+/// In-flight quota & trial reservation tracker preventing concurrent TOCTOU bypasses.
+#[derive(Default)]
+pub struct InFlightQuotaTracker {
+    inner: Mutex<InFlightCounts>,
+}
+
+/// RAII reservation released automatically on error/abort or committed after DB persistence.
+pub struct QuotaReservationGuard {
+    tracker: Arc<InFlightQuotaTracker>,
+    subject_key: String,
+    guest_ip_hash: Option<String>,
+    trial_hydrogen_user_id: Option<String>,
+    trial_refine_user_id: Option<String>,
+    is_filter: bool,
+    released: bool,
+}
+
+impl QuotaReservationGuard {
+    /// Release the in-flight reservation after quota consumption has been persisted to DB.
+    pub fn commit_and_release(mut self) {
+        self.release_inner(true);
+        self.released = true;
+    }
+
+    fn release_inner(&self, bump_epoch: bool) {
+        let mut guard = self
+            .tracker
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        decrement_map(&mut guard.subject_inflight, &self.subject_key);
+        if self.is_filter {
+            decrement_map(&mut guard.subject_filter_inflight, &self.subject_key);
+        } else {
+            decrement_map(&mut guard.subject_refine_inflight, &self.subject_key);
+        }
+        if let Some(ip_hash) = &self.guest_ip_hash {
+            decrement_map(&mut guard.guest_ip_inflight, ip_hash);
+        }
+        if let Some(uid) = &self.trial_hydrogen_user_id {
+            decrement_map(&mut guard.trial_hydrogen_inflight, uid);
+        }
+        if let Some(uid) = &self.trial_refine_user_id {
+            decrement_map(&mut guard.trial_refine_inflight, uid);
+        }
+
+        if bump_epoch {
+            if guard.commit_epochs.len() > MAX_INFLIGHT_EPOCHS {
+                guard.commit_epochs.clear();
+            }
+            *guard
+                .commit_epochs
+                .entry(self.subject_key.clone())
+                .or_insert(0) += 1;
+            if let Some(ip_hash) = &self.guest_ip_hash {
+                *guard
+                    .commit_epochs
+                    .entry(format!("ip:{ip_hash}"))
+                    .or_insert(0) += 1;
+            }
+        }
+    }
+}
+
+impl Drop for QuotaReservationGuard {
+    fn drop(&mut self) {
+        if !self.released {
+            self.release_inner(false);
+            self.released = true;
+        }
+    }
+}
+
+pub enum FilterReservationAttempt {
+    Reserved(FilterExecutionPlan, QuotaReservationGuard),
+    RetrySnapshot,
+}
+
+pub enum RefineReservationAttempt {
+    Reserved(RefineExecutionPlan, QuotaReservationGuard),
+    RetrySnapshot,
+}
+
+impl InFlightQuotaTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn snapshot_epoch(&self, caller: &Caller) -> (u64, u64) {
+        let guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let subject_epoch = guard
+            .commit_epochs
+            .get(&caller.subject_key())
+            .copied()
+            .unwrap_or(0);
+        let ip_epoch = match caller {
+            Caller::Guest { ip_hash, .. } => guard
+                .commit_epochs
+                .get(&format!("ip:{ip_hash}"))
+                .copied()
+                .unwrap_or(0),
+            Caller::User(_) => 0,
+        };
+        (subject_epoch, ip_epoch)
+    }
+
+    pub fn try_reserve_filter_with_epoch(
+        self: &Arc<Self>,
+        caller: &Caller,
+        snapshot: &QuotaSnapshot,
+        expected_epoch: (u64, u64),
+    ) -> Result<FilterReservationAttempt, ApiError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        let subject_key = caller.subject_key();
+        let current_subject_epoch = guard.commit_epochs.get(&subject_key).copied().unwrap_or(0);
+        let current_ip_epoch = match caller {
+            Caller::Guest { ip_hash, .. } => guard
+                .commit_epochs
+                .get(&format!("ip:{ip_hash}"))
+                .copied()
+                .unwrap_or(0),
+            Caller::User(_) => 0,
+        };
+        if (current_subject_epoch, current_ip_epoch) != expected_epoch {
+            return Ok(FilterReservationAttempt::RetrySnapshot);
+        }
+
+        let subj_inflight = guard
+            .subject_inflight
+            .get(&subject_key)
+            .copied()
+            .unwrap_or(0);
+        if subj_inflight >= MAX_CONCURRENT_AI_PER_SUBJECT {
+            return Err(ApiError::rate_limited(
+                "同時に実行できる処理数の上限に達しました。完了後にお試しください。",
+            ));
+        }
+
+        let filter_inflight = guard
+            .subject_filter_inflight
+            .get(&subject_key)
+            .copied()
+            .unwrap_or(0);
+        let refine_inflight = guard
+            .subject_refine_inflight
+            .get(&subject_key)
+            .copied()
+            .unwrap_or(0);
+        let ip_inflight = match caller {
+            Caller::Guest { ip_hash, .. } => {
+                guard.guest_ip_inflight.get(ip_hash).copied().unwrap_or(0)
+            }
+            Caller::User(_) => 0,
+        };
+
+        let effective_snapshot = QuotaSnapshot {
+            daily_filter: snapshot.daily_filter.saturating_add(filter_inflight),
+            daily_refine: snapshot.daily_refine.saturating_add(refine_inflight),
+            monthly_filter: snapshot.monthly_filter.saturating_add(filter_inflight),
+            monthly_refine: snapshot.monthly_refine.saturating_add(refine_inflight),
+            guest_ip_count: snapshot.guest_ip_count.saturating_add(ip_inflight),
+        };
+
+        let effective_caller = match caller {
+            Caller::Guest { .. } => caller.clone(),
+            Caller::User(user) => {
+                let h_inflight = guard
+                    .trial_hydrogen_inflight
+                    .get(&user.id)
+                    .copied()
+                    .unwrap_or(0);
+                let mut adjusted = user.clone();
+                adjusted.trial_hydrogen_remaining =
+                    adjusted.trial_hydrogen_remaining.saturating_sub(h_inflight);
+                Caller::User(adjusted)
+            }
+        };
+
+        let plan = evaluate_filter_plan(&effective_caller, &effective_snapshot)?;
+
+        *guard
+            .subject_inflight
+            .entry(subject_key.clone())
+            .or_insert(0) += 1;
+        *guard
+            .subject_filter_inflight
+            .entry(subject_key.clone())
+            .or_insert(0) += 1;
+
+        let guest_ip_hash = match caller {
+            Caller::Guest { ip_hash, .. } => {
+                *guard.guest_ip_inflight.entry(ip_hash.clone()).or_insert(0) += 1;
+                Some(ip_hash.clone())
+            }
+            Caller::User(_) => None,
+        };
+
+        let trial_hydrogen_user_id = match (caller, plan) {
+            (
+                Caller::User(user),
+                FilterExecutionPlan::ParallelTwoStage {
+                    consume_trial_hydrogen: true,
+                },
+            ) => {
+                *guard
+                    .trial_hydrogen_inflight
+                    .entry(user.id.clone())
+                    .or_insert(0) += 1;
+                Some(user.id.clone())
+            }
+            _ => None,
+        };
+
+        Ok(FilterReservationAttempt::Reserved(
+            plan,
+            QuotaReservationGuard {
+                tracker: Arc::clone(self),
+                subject_key,
+                guest_ip_hash,
+                trial_hydrogen_user_id,
+                trial_refine_user_id: None,
+                is_filter: true,
+                released: false,
+            },
+        ))
+    }
+
+    pub fn try_reserve_refine_with_epoch(
+        self: &Arc<Self>,
+        user: &AuthenticatedUser,
+        snapshot: &QuotaSnapshot,
+        expected_subject_epoch: u64,
+    ) -> Result<RefineReservationAttempt, ApiError> {
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+
+        let subject_key = format!("user:{}", user.id);
+        let current_epoch = guard.commit_epochs.get(&subject_key).copied().unwrap_or(0);
+        if current_epoch != expected_subject_epoch {
+            return Ok(RefineReservationAttempt::RetrySnapshot);
+        }
+
+        let subj_inflight = guard
+            .subject_inflight
+            .get(&subject_key)
+            .copied()
+            .unwrap_or(0);
+        if subj_inflight >= MAX_CONCURRENT_AI_PER_SUBJECT {
+            return Err(ApiError::rate_limited(
+                "同時に実行できる処理数の上限に達しました。完了後にお試しください。",
+            ));
+        }
+
+        let filter_inflight = guard
+            .subject_filter_inflight
+            .get(&subject_key)
+            .copied()
+            .unwrap_or(0);
+        let refine_inflight = guard
+            .subject_refine_inflight
+            .get(&subject_key)
+            .copied()
+            .unwrap_or(0);
+
+        let effective_snapshot = QuotaSnapshot {
+            daily_filter: snapshot.daily_filter.saturating_add(filter_inflight),
+            daily_refine: snapshot.daily_refine.saturating_add(refine_inflight),
+            monthly_filter: snapshot.monthly_filter.saturating_add(filter_inflight),
+            monthly_refine: snapshot.monthly_refine.saturating_add(refine_inflight),
+            guest_ip_count: snapshot.guest_ip_count,
+        };
+
+        let r_inflight = guard
+            .trial_refine_inflight
+            .get(&user.id)
+            .copied()
+            .unwrap_or(0);
+        let mut adjusted_user = user.clone();
+        adjusted_user.trial_refine_remaining = adjusted_user
+            .trial_refine_remaining
+            .saturating_sub(r_inflight);
+
+        let plan = evaluate_refine_plan(&adjusted_user, &effective_snapshot)?;
+
+        *guard
+            .subject_inflight
+            .entry(subject_key.clone())
+            .or_insert(0) += 1;
+        *guard
+            .subject_refine_inflight
+            .entry(subject_key.clone())
+            .or_insert(0) += 1;
+
+        let trial_refine_user_id = match plan {
+            RefineExecutionPlan::HydrogenWithFallback {
+                consume_trial_refine: true,
+            } => {
+                *guard
+                    .trial_refine_inflight
+                    .entry(user.id.clone())
+                    .or_insert(0) += 1;
+                Some(user.id.clone())
+            }
+            _ => None,
+        };
+
+        Ok(RefineReservationAttempt::Reserved(
+            plan,
+            QuotaReservationGuard {
+                tracker: Arc::clone(self),
+                subject_key,
+                guest_ip_hash: None,
+                trial_hydrogen_user_id: None,
+                trial_refine_user_id,
+                is_filter: false,
+                released: false,
+            },
+        ))
+    }
+}
+
+fn decrement_map(map: &mut HashMap<String, u32>, key: &str) {
+    if let Some(count) = map.get_mut(key) {
+        if *count <= 1 {
+            map.remove(key);
+        } else {
+            *count -= 1;
+        }
+    }
+}
+
+/// Atomically load the latest quota/user state and reserve an in-flight filter slot.
+pub async fn reserve_filter_slot(
+    db: &DbPool,
+    tracker: &Arc<InFlightQuotaTracker>,
+    caller: &mut Caller,
+    period: &JstPeriod,
+) -> Result<(QuotaSnapshot, FilterExecutionPlan, QuotaReservationGuard), ApiError> {
+    for _ in 0..4 {
+        let epoch = tracker.snapshot_epoch(caller);
+        if let Caller::User(user) = caller {
+            *user = load_user_by_id(db, &user.id).await?;
+        }
+        let snapshot = load_quota_snapshot(db, caller, period).await?;
+        match tracker.try_reserve_filter_with_epoch(caller, &snapshot, epoch)? {
+            FilterReservationAttempt::Reserved(plan, guard) => {
+                return Ok((snapshot, plan, guard));
+            }
+            FilterReservationAttempt::RetrySnapshot => continue,
+        }
+    }
+
+    Err(ApiError::rate_limited(
+        "リクエストが集中しています。少し時間をおいてからお試しください。",
+    ))
+}
+
+/// Atomically load the latest quota/user state and reserve an in-flight refine slot.
+pub async fn reserve_refine_slot(
+    db: &DbPool,
+    tracker: &Arc<InFlightQuotaTracker>,
+    user: &mut AuthenticatedUser,
+    period: &JstPeriod,
+) -> Result<(RefineExecutionPlan, QuotaReservationGuard), ApiError> {
+    for _ in 0..4 {
+        let caller = Caller::User(user.clone());
+        let (subject_epoch, _) = tracker.snapshot_epoch(&caller);
+        *user = load_user_by_id(db, &user.id).await?;
+        let refreshed_caller = Caller::User(user.clone());
+        let snapshot = load_quota_snapshot(db, &refreshed_caller, period).await?;
+        match tracker.try_reserve_refine_with_epoch(user, &snapshot, subject_epoch)? {
+            RefineReservationAttempt::Reserved(plan, guard) => return Ok((plan, guard)),
+            RefineReservationAttempt::RetrySnapshot => continue,
+        }
+    }
+
+    Err(ApiError::rate_limited(
+        "リクエストが集中しています。少し時間をおいてからお試しください。",
+    ))
+}
 
 /// Current usage counters for a caller in the active JST day & month.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
 
 # Idempotently provision core Secret Manager secrets (without printing secret values)
 # and the daily JST 00:15 Cloud Scheduler cleanup job calling POST /internal/cleanup.
@@ -12,6 +13,10 @@ GCP_REGION="${GCP_REGION:-asia-northeast1}"
 SCHEDULER_JOB_NAME="${SCHEDULER_JOB_NAME:-tobari-daily-cleanup}"
 CLOUD_RUN_URL="${CLOUD_RUN_URL:?CLOUD_RUN_URL is required (e.g. https://api.tobari.app)}"
 CLOUD_RUN_URL="${CLOUD_RUN_URL%/}"
+if [[ "${CLOUD_RUN_URL}" != https://* ]]; then
+  echo "Error: CLOUD_RUN_URL must start with https://" >&2
+  exit 1
+fi
 
 ensure_secret_generated() {
   local secret_name="$1"
@@ -38,6 +43,7 @@ for secret_name in JWT_SECRET IP_HASH_SECRET CLEANUP_BEARER_TOKEN; do
   ensure_secret_generated "${secret_name}"
 done
 
+trap 'unset CLEANUP_TOKEN' EXIT
 CLEANUP_TOKEN=$(gcloud secrets versions access latest \
   --project="${GCP_PROJECT_ID}" \
   --secret="CLEANUP_BEARER_TOKEN")

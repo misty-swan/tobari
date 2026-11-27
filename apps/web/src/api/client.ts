@@ -207,35 +207,43 @@ export async function streamTobariFilter(
   callbacks: FilterStreamCallbacks,
   options?: ApiClientOptions,
 ): Promise<void> {
-  const fetchFn = resolveFetch(options);
-  const formData = new FormData();
+  const buildFormData = (): FormData => {
+    const formData = new FormData();
 
-  if (input.image) {
-    if (typeof File !== 'undefined' && input.image instanceof File) {
-      formData.append('image', input.image);
-    } else {
-      const filename = input.imageName?.trim() || 'clipboard.png';
-      formData.append('image', input.image, filename);
+    if (input.image) {
+      if (typeof File !== 'undefined' && input.image instanceof File) {
+        formData.append('image', input.image);
+      } else {
+        const filename = input.imageName?.trim() || 'clipboard.png';
+        formData.append('image', input.image, filename);
+      }
     }
-  }
 
-  const trimmedText = input.text?.trim() ?? '';
-  if (trimmedText !== '') {
-    formData.append('text', trimmedText);
-  }
+    const trimmedText = input.text?.trim() ?? '';
+    if (trimmedText !== '') {
+      formData.append('text', trimmedText);
+    }
 
-  formData.append('relationship', input.relationship);
-  formData.append('stance', input.stance);
+    formData.append('relationship', input.relationship);
+    formData.append('stance', input.stance);
+    return formData;
+  };
 
-  const response = await fetchFn(`${resolveBaseUrl(options)}/v1/tobari/filter`, {
-    method: 'POST',
-    headers: {
-      Accept: 'text/event-stream',
-      ...buildCallerHeaders(options),
-    },
-    body: formData,
-    signal: options?.signal,
-  });
+  const response = await fetchWithAutoRefresh(
+    `${resolveBaseUrl(options)}/v1/tobari/filter`,
+    (overrideToken) => ({
+      method: 'POST',
+      headers: {
+        Accept: 'text/event-stream',
+        ...(overrideToken
+          ? { Authorization: `Bearer ${overrideToken}` }
+          : buildCallerHeaders(options)),
+      },
+      body: buildFormData(),
+      signal: options?.signal,
+    }),
+    options,
+  );
 
   if (!response.ok) {
     throw await parseErrorResponse(response);

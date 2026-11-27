@@ -1,3 +1,5 @@
+use std::net::IpAddr;
+
 use axum::http::{HeaderMap, header};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
@@ -164,6 +166,7 @@ impl Caller {
 /// existing user; invalid tokens are never silently downgraded to guest access.
 pub async fn extract_caller_allow_guest(
     headers: &HeaderMap,
+    peer_ip: Option<IpAddr>,
     state: &AppState,
     daily_key: &str,
 ) -> Result<Caller, ApiError> {
@@ -188,8 +191,7 @@ pub async fn extract_caller_allow_guest(
     })?;
     let device_id = parsed.hyphenated().to_string();
     let subject_key = format!("guest:{device_id}");
-    let raw_ip = extract_client_ip(headers);
-    let ip_hash = hash_guest_ip(state.config.ip_hash_secret.as_bytes(), daily_key, raw_ip);
+    let ip_hash = extract_client_ip_hash(headers, peer_ip, state, daily_key);
 
     Ok(Caller::Guest {
         device_id,
@@ -220,15 +222,14 @@ pub async fn extract_authenticated_user(
 
     let now_unix_secs = state.clock.now_unix_secs();
     let claims = verify_access_token(token.trim(), &state.config.jwt_secret, now_unix_secs)?;
-    load_user_by_id(state, &claims.sub).await
+    load_user_by_id(&state.db, &claims.sub).await
 }
 
-async fn load_user_by_id(state: &AppState, user_id: &str) -> Result<AuthenticatedUser, ApiError> {
-    let conn = state
-        .db
-        .connect()
-        .await
-        .map_err(|_| ApiError::db_unavailable())?;
+pub(crate) async fn load_user_by_id(
+    db: &crate::db::DbPool,
+    user_id: &str,
+) -> Result<AuthenticatedUser, ApiError> {
+    let conn = db.connect().await.map_err(|_| ApiError::db_unavailable())?;
     let mut rows = conn
         .query(
             "SELECT id, auth_provider, display_name, plan_tier, trial_hydrogen_remaining, trial_refine_remaining
@@ -265,26 +266,66 @@ async fn load_user_by_id(state: &AppState, user_id: &str) -> Result<Authenticate
     })
 }
 
+/// Compute a daily-salted anonymized HMAC-SHA256 client IP hash.
+pub fn extract_client_ip_hash(
+    headers: &HeaderMap,
+    peer_ip: Option<IpAddr>,
+    state: &AppState,
+    daily_key: &str,
+) -> String {
+    let raw_ip = extract_client_ip(headers, peer_ip, state.config.trusted_proxy_hops);
+    hash_guest_ip(state.config.ip_hash_secret.as_bytes(), daily_key, &raw_ip)
+}
+
 /// Build an anonymized per-IP burst limiter key for unauthenticated endpoints.
-pub fn extract_anon_ip_burst_key(headers: &HeaderMap, state: &AppState, daily_key: &str) -> String {
-    let raw_ip = extract_client_ip(headers);
-    let ip_hash = hash_guest_ip(state.config.ip_hash_secret.as_bytes(), daily_key, raw_ip);
+pub fn extract_anon_ip_burst_key(
+    headers: &HeaderMap,
+    peer_ip: Option<IpAddr>,
+    state: &AppState,
+    daily_key: &str,
+) -> String {
+    let ip_hash = extract_client_ip_hash(headers, peer_ip, state, daily_key);
     format!("anon_ip:{ip_hash}")
 }
 
-fn extract_client_ip(headers: &HeaderMap) -> &str {
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(first) = xff.split(',').map(str::trim).find(|s| !s.is_empty())
-    {
-        return first;
-    }
-
-    if let Some(real_ip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok()) {
-        let trimmed = real_ip.trim();
-        if !trimmed.is_empty() {
-            return trimmed;
+/// Extract client IP using trusted proxy hop count from the right-most `X-Forwarded-For` chain.
+///
+/// Behind Google Cloud Run (1 trusted proxy hop), GFE appends the true TCP client IP at the
+/// right end of `X-Forwarded-For`, defeating left-most header spoofing and multi-header smuggling.
+pub fn extract_client_ip(
+    headers: &HeaderMap,
+    peer_ip: Option<IpAddr>,
+    trusted_proxy_hops: usize,
+) -> String {
+    if trusted_proxy_hops > 0 {
+        let xff_entries: Vec<&str> = headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|raw| raw.split(','))
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        if !xff_entries.is_empty() {
+            let idx = xff_entries.len().saturating_sub(trusted_proxy_hops);
+            return xff_entries[idx].to_owned();
         }
     }
 
-    "unknown"
+    if let Some(ip) = peer_ip {
+        return ip.to_string();
+    }
+
+    "unknown".to_owned()
+}
+
+/// Returns `true` if `value` contains control characters or Unicode bidirectional overrides.
+pub fn contains_unsafe_control_chars(value: &str) -> bool {
+    value.chars().any(|ch| {
+        ch.is_control()
+            || matches!(
+                ch,
+                '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+            )
+    })
 }

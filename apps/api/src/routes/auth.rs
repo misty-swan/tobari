@@ -1,6 +1,8 @@
+use std::net::SocketAddr;
+
 use axum::{
-    Json,
-    extract::{State, rejection::JsonRejection},
+    Extension, Json,
+    extract::{ConnectInfo, State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode},
 };
 use libsql::params;
@@ -8,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    auth::{PlanTier, encode_access_token, extract_anon_ip_burst_key, extract_authenticated_user},
+    auth::{
+        PlanTier, contains_unsafe_control_chars, encode_access_token, extract_anon_ip_burst_key,
+        extract_authenticated_user,
+    },
     clock::{JstPeriod, format_utc_iso8601},
     crypto::{decrypt_secret, encrypt_secret, generate_random_token, hmac_email_hash, sha256_hex},
     error::ApiError,
@@ -18,6 +23,10 @@ use crate::{
 const MAX_EMAIL_LEN: usize = 254;
 const MAX_DISPLAY_NAME_CHARS: usize = 30;
 const INITIAL_TRIAL_COUNT: i64 = 3;
+const MAX_MAGIC_LINK_TOKEN_LEN: usize = 256;
+const MAX_OIDC_ID_TOKEN_LEN: usize = 8192;
+const MAX_APPLE_AUTH_CODE_LEN: usize = 2048;
+const MAX_REFRESH_TOKEN_LEN: usize = 256;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,11 +94,13 @@ pub struct AuthSessionResponse {
 pub async fn post_magic_link(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     body: Result<Json<MagicLinkRequest>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
-    let burst_key = extract_anon_ip_burst_key(&headers, &state, &period.daily_key);
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let burst_key = extract_anon_ip_burst_key(&headers, peer_ip, &state, &period.daily_key);
     state
         .burst_limiter
         .check_and_record(&burst_key, now_unix_secs)?;
@@ -100,6 +111,9 @@ pub async fn post_magic_link(
 
     let normalized_email = normalize_and_validate_email(&req.email)?;
     let email_hash = hmac_email_hash(&state.config.jwt_secret, &normalized_email);
+    state
+        .magic_link_email_limiter
+        .check_and_record(&format!("ml_email:{email_hash}"), now_unix_secs)?;
     let raw_token = generate_random_token(32)?;
     let token_hash = sha256_hex(&raw_token);
 
@@ -122,7 +136,7 @@ pub async fn post_magic_link(
     .map_err(|_| ApiError::db_unavailable())?;
 
     let magic_link_url = format!(
-        "{}/auth/callback?token={raw_token}",
+        "{}/auth/callback#token={raw_token}",
         state.config.app_public_url
     );
     if state
@@ -141,11 +155,13 @@ pub async fn post_magic_link(
 pub async fn post_session(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     body: Result<Json<AuthSessionRequest>, JsonRejection>,
 ) -> Result<Json<AuthSessionResponse>, ApiError> {
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
-    let burst_key = extract_anon_ip_burst_key(&headers, &state, &period.daily_key);
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let burst_key = extract_anon_ip_burst_key(&headers, peer_ip, &state, &period.daily_key);
     state
         .burst_limiter
         .check_and_record(&burst_key, now_unix_secs)?;
@@ -158,6 +174,22 @@ pub async fn post_session(
     if token.is_empty() {
         return Err(ApiError::invalid_input("認証トークンを指定してください。"));
     }
+    let max_token_len = match req.provider {
+        AuthProvider::Email => MAX_MAGIC_LINK_TOKEN_LEN,
+        AuthProvider::Apple | AuthProvider::Google => MAX_OIDC_ID_TOKEN_LEN,
+        AuthProvider::Passkey => MAX_OIDC_ID_TOKEN_LEN,
+    };
+    if token.len() > max_token_len {
+        return Err(ApiError::invalid_input("認証トークンの形式が不正です。"));
+    }
+    if req
+        .authorization_code
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|code| code.len() > MAX_APPLE_AUTH_CODE_LEN)
+    {
+        return Err(ApiError::invalid_input("認可コードの形式が不正です。"));
+    }
 
     let requested_display_name = match req.display_name.as_deref() {
         Some(raw) => {
@@ -167,6 +199,10 @@ pub async fn post_session(
             } else if trimmed.chars().count() > MAX_DISPLAY_NAME_CHARS {
                 return Err(ApiError::invalid_input(
                     "表示名は 30 文字以内で指定してください。",
+                ));
+            } else if contains_unsafe_control_chars(trimmed) {
+                return Err(ApiError::invalid_input(
+                    "表示名に使用できない制御文字が含まれています。",
                 ));
             } else {
                 Some(trimmed.to_owned())
@@ -203,7 +239,12 @@ pub async fn post_session(
                 Some(code) => {
                     let raw_rt = state
                         .oauth
-                        .exchange_apple_authorization_code(code, &state.config, now_unix_secs)
+                        .exchange_apple_authorization_code(
+                            code,
+                            Some(identity.audience.as_str()),
+                            &state.config,
+                            now_unix_secs,
+                        )
                         .await?;
                     Some(encrypt_secret(
                         state.config.encryption_key_material(),
@@ -229,7 +270,7 @@ pub async fn post_session(
         .await
         .map_err(|_| ApiError::db_unavailable())?;
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 
@@ -385,11 +426,13 @@ pub async fn post_session(
 pub async fn post_refresh(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     body: Result<Json<RefreshTokenRequest>, JsonRejection>,
 ) -> Result<Json<AuthSessionResponse>, ApiError> {
     let now_unix_secs = state.clock.now_unix_secs();
     let period = JstPeriod::from_unix_secs(now_unix_secs);
-    let burst_key = extract_anon_ip_burst_key(&headers, &state, &period.daily_key);
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let burst_key = extract_anon_ip_burst_key(&headers, peer_ip, &state, &period.daily_key);
     state
         .burst_limiter
         .check_and_record(&burst_key, now_unix_secs)?;
@@ -398,7 +441,7 @@ pub async fn post_refresh(
         ApiError::invalid_input("リクエスト JSON の形式またはリフレッシュトークンが不正です。")
     })?;
     let raw_refresh_token = req.refresh_token.trim();
-    if raw_refresh_token.is_empty() {
+    if raw_refresh_token.is_empty() || raw_refresh_token.len() > MAX_REFRESH_TOKEN_LEN {
         return Err(ApiError::invalid_input(
             "リフレッシュトークンを指定してください。",
         ));
@@ -413,7 +456,7 @@ pub async fn post_refresh(
         .await
         .map_err(|_| ApiError::db_unavailable())?;
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 
@@ -507,15 +550,18 @@ pub async fn post_logout(
     headers: HeaderMap,
     body: Result<Json<RefreshTokenRequest>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let user = extract_authenticated_user(&headers, &state).await?;
     let now_unix_secs = state.clock.now_unix_secs();
+    let user = extract_authenticated_user(&headers, &state).await?;
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
     let now_iso = format_utc_iso8601(now_unix_secs);
 
     let Json(req) = body.map_err(|_| {
         ApiError::invalid_input("リクエスト JSON の形式またはリフレッシュトークンが不正です。")
     })?;
     let raw_refresh_token = req.refresh_token.trim();
-    if raw_refresh_token.is_empty() {
+    if raw_refresh_token.is_empty() || raw_refresh_token.len() > MAX_REFRESH_TOKEN_LEN {
         return Err(ApiError::invalid_input(
             "リフレッシュトークンを指定してください。",
         ));
@@ -544,8 +590,11 @@ pub async fn delete_me(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    let user = extract_authenticated_user(&headers, &state).await?;
     let now_unix_secs = state.clock.now_unix_secs();
+    let user = extract_authenticated_user(&headers, &state).await?;
+    state
+        .burst_limiter
+        .check_and_record(&format!("user:{}", user.id), now_unix_secs)?;
 
     let conn = state
         .db
@@ -586,7 +635,7 @@ pub async fn delete_me(
     }
 
     let tx = conn
-        .transaction()
+        .transaction_with_behavior(libsql::TransactionBehavior::Immediate)
         .await
         .map_err(|_| ApiError::db_unavailable())?;
 
@@ -667,8 +716,8 @@ fn normalize_and_validate_email(raw: &str) -> Result<String, ApiError> {
         ));
     }
     if normalized
-        .bytes()
-        .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
     {
         return Err(ApiError::invalid_input(
             "メールアドレスに空白や制御文字は含められません。",
@@ -680,13 +729,40 @@ fn normalize_and_validate_email(raw: &str) -> Result<String, ApiError> {
         ));
     };
     if local.is_empty()
+        || local.len() > 64
+        || local.starts_with('.')
+        || local.ends_with('.')
+        || local.contains("..")
+        || local
+            .chars()
+            .any(|ch| matches!(ch, '<' | '>' | ',' | ';' | '"' | '\\'))
         || domain.is_empty()
         || domain.contains('@')
-        || !domain.contains('.')
-        || domain.starts_with('.')
-        || domain.ends_with('.')
-        || domain.contains("..")
     {
+        return Err(ApiError::invalid_input(
+            "有効なメールアドレス形式で指定してください。",
+        ));
+    }
+
+    let labels: Vec<&str> = domain.split('.').collect();
+    if labels.len() < 2
+        || labels.iter().any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return Err(ApiError::invalid_input(
+            "有効なメールアドレス形式で指定してください。",
+        ));
+    }
+
+    let tld = labels.last().copied().unwrap_or("");
+    if tld.len() < 2 || !tld.bytes().any(|b| b.is_ascii_alphabetic()) {
         return Err(ApiError::invalid_input(
             "有効なメールアドレス形式で指定してください。",
         ));

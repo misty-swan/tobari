@@ -1,12 +1,17 @@
+use std::net::SocketAddr;
+
 use axum::{
-    Json,
-    extract::State,
+    Extension, Json,
+    extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode, header},
 };
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::{
+    auth::extract_client_ip_hash,
     cleanup::{CleanupReport, run_periodic_cleanup},
+    clock::JstPeriod,
     error::ApiError,
     state::AppState,
 };
@@ -15,7 +20,16 @@ use crate::{
 pub async fn post_cleanup(
     State(state): State<AppState>,
     headers: HeaderMap,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> Result<Json<CleanupReport>, ApiError> {
+    let now_unix_secs = state.clock.now_unix_secs();
+    let period = JstPeriod::from_unix_secs(now_unix_secs);
+    let peer_ip = peer.map(|Extension(ConnectInfo(addr))| addr.ip());
+    let ip_hash = extract_client_ip_hash(&headers, peer_ip, &state, &period.daily_key);
+    state
+        .burst_limiter
+        .check_and_record(&format!("internal_cleanup:{ip_hash}"), now_unix_secs)?;
+
     let expected = state
         .config
         .cleanup_bearer_token
@@ -45,16 +59,14 @@ pub async fn post_cleanup(
         ));
     }
 
-    let provided_bytes = token.trim().as_bytes();
-    let expected_bytes = expected.as_bytes();
-    if provided_bytes.len() != expected_bytes.len()
-        || !bool::from(provided_bytes.ct_eq(expected_bytes))
-    {
+    let provided_digest = Sha256::digest(token.trim().as_bytes());
+    let expected_digest = Sha256::digest(expected.as_bytes());
+    if !bool::from(provided_digest.ct_eq(&expected_digest)) {
         return Err(ApiError::unauthorized(
             "クリーンアップ認証トークンが無効です。",
         ));
     }
 
-    let report = run_periodic_cleanup(&state.db, state.clock.now_unix_secs()).await?;
+    let report = run_periodic_cleanup(&state.db, now_unix_secs).await?;
     Ok(Json(report))
 }

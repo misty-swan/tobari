@@ -6,6 +6,7 @@ import {
   buildBillingCancelUrl,
   buildBillingPortalReturnUrl,
   buildBillingSuccessUrl,
+  isSafeStripeRedirectUrl,
   isWebBillingAllowed,
   isWebBillingCheckoutEnabled,
   parseBillingReturnParam,
@@ -46,4 +47,27 @@ test('isWebBillingCheckoutEnabled stays disabled unless explicitly enabled', () 
   assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: 'true' }), true);
   assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: '1' }), true);
   assert.equal(isWebBillingCheckoutEnabled({ VITE_WEB_BILLING_ENABLED: ' TRUE ' }), true);
+});
+
+test('isSafeStripeRedirectUrl allows official Stripe hosts over HTTPS and rejects unsafe URLs', () => {
+  assert.equal(
+    isSafeStripeRedirectUrl('https://checkout.stripe.com/c/pay/cs_test_123'),
+    true,
+  );
+  assert.equal(
+    isSafeStripeRedirectUrl('https://billing.stripe.com/p/session/bps_test_123'),
+    true,
+  );
+
+  assert.equal(isSafeStripeRedirectUrl('http://checkout.stripe.com/c/pay/cs_test_123'), false);
+  assert.equal(isSafeStripeRedirectUrl('javascript:alert(1)'), false);
+  assert.equal(
+    isSafeStripeRedirectUrl('https://user@checkout.stripe.com/c/pay/cs_test_123'),
+    false,
+  );
+  assert.equal(
+    isSafeStripeRedirectUrl('https://checkout.stripe.com.evil.example/c/pay/cs_test_123'),
+    false,
+  );
+  assert.equal(isSafeStripeRedirectUrl('https://evil.example/redirect'), false);
 });

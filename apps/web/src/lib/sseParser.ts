@@ -5,6 +5,8 @@ import type {
   SseReplyResultEvent,
 } from '../api/types.ts';
 
+export const MAX_SSE_BUFFER_CHARS = 1_048_576;
+
 export interface RawSseFrame {
   event: string;
   data: string;
@@ -103,6 +105,10 @@ export function createSseLineParser(onFrame: (frame: RawSseFrame) => void): SseL
     push: (chunk: string) => {
       if (chunk.length === 0) {
         return;
+      }
+      if (buffer.length + chunk.length > MAX_SSE_BUFFER_CHARS) {
+        buffer = '';
+        throw new Error('SSE_BUFFER_LIMIT_EXCEEDED');
       }
       buffer += chunk;
       drainLines(false);
